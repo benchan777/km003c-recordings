@@ -77,7 +77,41 @@ static void testLarge(void){
     g.count=1;g.rows=calloc(1,sizeof(KMRow));g.minSpan=1;kmReset(&g);
     check(&g,KM_ALL,710,580,0);kmFree(&g);
 }
+static void testLimits(void) {
+    double value;
+    assert(kmParseLimit("14.664",&value) && value==14.664);
+    assert(!kmParseLimit("8x",&value) && !kmParseLimit("NaN",&value) && !kmParseLimit("",&value));
+    assert(!kmLimitsValid((KMLimits){10,10}) && !kmLimitsValid((KMLimits){1,0}));
+    assert(!kmLimitsValid((KMLimits){-INFINITY,5}));
+    KMLimits r=kmResizeLimits((KMLimits){0,5},2);
+    assert(r.low==0 && r.high==10);
+    r=kmResizeLimits((KMLimits){-2,6},.5);
+    assert(r.low==0 && r.high==4);
+    KMRow rows[10]={0};
+    for(int i=0;i<10;i++){
+        rows[i].ms=i*1000;rows[i].value[0]=(14660+i)/1000.;rows[i].value[1]=i;
+    }
+    KMGraph g={.rows=rows,.count=10,.minSpan=1};
+    kmReset(&g);
+    KMLimits limits[6]={{14.662,14.666},{2,6}};
+    KMChart c=kmChart(&g,KM_ALL,0,892,638);
+    double power=c.axis[2].low;
+    kmApplyLimits(&c,&g,limits);
+    assert(c.clipped==5 && c.axis[2].low==power);
+    assert(c.axis[0].focus.below==2 && c.axis[0].focus.above==3);
+    assert(c.axis[0].low==14.662 && c.axis[0].high==14.666);
+    assert(fabs(kmY(c.axis[0],14.664)-.5)<1e-9);
+    kmSelectRange(&g,.34,.55);
+    c=kmChart(&g,1,0,710,580);
+    kmApplyLimits(&c,&g,limits);
+    assert(!c.clipped && c.axis[0].low==14.662 && c.axis[0].high==14.666);
+    kmReset(&g);
+    c=kmChart(&g,1,1,710,580);
+    assert(c.axis[0].low<=14.66 && c.axis[0].high>=14.669);
+    assert(rows[0].value[0]==14.66 && rows[9].value[0]==14.669);
+}
 int main(int argc,char **argv) {
+    testLimits();
     assert(argc==2||argc==3);testTails();testLarge();
     KMGraph g=readFile(argv[1]);
     for(unsigned m=1;m<=KM_ALL;m++) {

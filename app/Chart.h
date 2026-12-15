@@ -112,6 +112,52 @@ static KMChart kmChart(const KMGraph *g,unsigned shown,int full,double width,dou
     return c;
 }
 
+// A zeroed pair means the metric follows the visible time range.
+typedef struct { double low,high; } KMLimits;
+static inline int kmLimitsValid(KMLimits r) {
+    double size=fmax(fabs(r.low),fabs(r.high));
+    return isfinite(r.low) && isfinite(r.high) && size<=1e20 &&
+        r.high-r.low>=fmax(1e-12,size*1e-12);
+}
+static inline int kmParseLimit(const char *s,double *result) {
+    char *end;
+    if(!s || !*s || strspn(s,"0123456789.+-Ee")!=strlen(s))return 0;
+    errno=0;
+    *result=strtod(s,&end);
+    return !errno && end!=s && !*end && isfinite(*result);
+}
+static inline KMLimits kmResizeLimits(KMLimits r,double factor) {
+    double width=(r.high-r.low)*factor,base=(r.low+r.high-width)*.5;
+    if(r.low>=0)base=fmax(0,base);
+    return (KMLimits){base,base+width};
+}
+static inline void kmApplyLimits(KMChart *c,const KMGraph *g,const KMLimits *limits) {
+    int custom=0;
+    for(int k=0;k<c->count;k++){
+        int col=c->column[k];
+        KMLimits r=limits[col];
+        if(!kmLimitsValid(r))continue;
+        custom=1;
+        c->axis[col]=(KMAxis){r.low,r.high,(r.high-r.low)/c->divisions,{r.low,r.high,0,0}};
+    }
+    if(!custom)return;
+    c->clipped=0;
+    for(int i=c->first;i<=c->last;i++){
+        int clipped=0;
+        for(int k=0;k<c->count;k++){
+            int col=c->column[k];
+            KMAxis *a=&c->axis[col];
+            int side=kmOutside(*a,g->rows[i].value[col]);
+            if(!side)continue;
+            clipped=1;
+            if(kmLimitsValid(limits[col])){
+                if(side<0)a->focus.below++;else a->focus.above++;
+            }
+        }
+        c->clipped+=clipped;
+    }
+}
+
 // Preserve both extrema in chronological order even for dense recordings.
 typedef struct { int index[4],count; } KMBucket;
 static KMBucket kmBucket(const KMGraph *g,int col,int i,int last,double pixels) {

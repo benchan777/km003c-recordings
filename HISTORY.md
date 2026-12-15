@@ -451,3 +451,12 @@ CSV and View graph use the saved Wh and Ah through the last sample. Reset and re
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.9.2.apk`
 - SHA-256 `7dd6eb4f19bb18e8aa1349ece29bf08037700691e8d11ebc3db3a54b642756ba`
+
+## Mac 1.15.0 · Adjustable Y-axis limits
+
+Choose Y-axis to set a minimum and maximum for each visible measurement or zoom vertically with − and +. Limits stay fixed while you explore the timeline. Use Auto All to restore automatic scaling.
+
+- Build 34 · `mac-v1.15.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.15.0.zip`
+- SHA-256 `5e91501f8dc67621c8c586b4bde54ca1f56ac70a2bfd65832d8a1da1b5aca9c4`

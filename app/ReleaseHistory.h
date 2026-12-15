@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.15.0", @34, @"Adjustable Y-axis limits",
+          @"Choose Y-axis to set a minimum and maximum for each visible measurement or zoom vertically with − and +. Limits stay fixed while you explore the timeline. Use Auto All to restore automatic scaling."],
         @[@"1.14.2", @33, @"Totals from stored samples",
           @"CSV and View Graph use the saved Wh and Ah through the last sample. Reset and reversal corrections still apply. Raw JSON preserves the separate meter summary without a mismatch prompt."],
         @[@"1.14.1", @32, @"Energy and charge in both directions",
