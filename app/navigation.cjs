@@ -24,3 +24,23 @@ assert.equal(picker.match(/makeKeyAndOrderFront:/g).length,1);
 assert(!/orderOut:|setFrame:|runModal|waitUntilExit|NSApp stop|NSTask/.test(picker));
 assert(picker.includes("dispatch_async(dispatch_get_global_queue") && picker.includes("[job execute:request]"));
 console.log("Device list, empty and populated catalogs, duration and window lifecycle checks passed.");
+
+// The monitor must be armed for both events and must not disturb a foreground task.
+const usb=fs.readFileSync(__dirname+"/USBMonitor.h","utf8");
+for (const event of ["kIOTerminatedNotification","kIOFirstMatchNotification"])
+    assert(usb.includes("watch:"+event));
+assert(usb.includes("KMDrainUSB(*iterator)") && usb.includes("KMDrainUSB(iterator)"));
+assert(usb.includes("@0x5fc9") && usb.includes("@0x0063"));
+assert(picker.includes("[self watchUSB]"));
+const passive=picker.slice(picker.indexOf("- (void)checkUSB"), picker.indexOf("- (void)applicationDidBecomeActive"));
+assert(passive.includes("self.job || self.window.attachedSheet"));
+assert(passive.includes("self.finished || self.catalogView"));
+assert(passive.includes("revision!=self.usbRevision || ticket!=self.loadTicket"));
+assert(passive.includes("if(!self.devices && index!=NSNotFound)return;"));
+assert(picker.includes("if(self.usbPending)[self scheduleUSBCheck:0]"));
+assert(!passive.includes("[self scan]"));
+for(const attached of [[],[meter],[meter,other],[other],[],[meter]]) {
+    output=JSON.stringify(attached);
+    assert.deepEqual(perform("devices").devices.map(x=>x.address),attached.map(x=>x.address));
+}
+console.log("Simulated device changes and USB monitor source guards passed.");

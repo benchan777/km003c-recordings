@@ -14,11 +14,11 @@ bin="$app/Contents/MacOS"
 res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/offline-log -output "$bin/offline-log"
-clang -O2 -arch arm64 -arch x86_64 -fobjc-arc -framework AppKit -framework Foundation -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
+clang -O2 -arch arm64 -arch x86_64 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
 cp "$src/Info.plist" "$app/Contents/"
 cp "$src/Native.js" "$src/AppIcon.icns" "$res/"
 for lic in LICENSE-MIT LICENSE-APACHE; do cp "$lic" "$res/km003c-rs-$lic"; done
 for exe in "$bin/offline-log" "$app"; do codesign --force --sign - "$exe"; done
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.8.1.zip"
+ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.8.2.zip"
 echo "$dest"

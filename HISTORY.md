@@ -208,3 +208,12 @@ View a recording without saving a file, then save the CSV without downloading it
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.3.0.apk`
 - SHA-256 `4351e260dc32ba9c3f29439d184ff23871f9902f4fd070ce286e5df91ae72b87`
+
+## Mac 1.8.2 · Automatic USB detection
+
+The device list updates when you connect or disconnect a meter. You can still inspect and save a loaded graph after unplugging.
+
+- Build 18 · `mac-v1.8.2`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.8.2.zip`
+- SHA-256 `bf3d90cc1bf8864c6ddaca40ebc021b9251c4fcd9b730225afbed3790cf8664b`

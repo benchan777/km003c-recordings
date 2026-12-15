@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "USBMonitor.h"
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <string.h>
@@ -133,6 +134,10 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
 @property(nonatomic,strong) NSArray *meters,*entries,*records;
 @property(nonatomic,strong) NSString *status,*savedCSV;
 @property(nonatomic) NSInteger initial,formatIndex;
+@property(nonatomic,strong) KMUSBMonitor *usbMonitor;
+@property(nonatomic,strong) NSTimer *usbFallback;
+@property(nonatomic) NSUInteger usbRevision;
+@property(nonatomic) BOOL usbPending,usbScanning,usbRetry;
 @property(nonatomic,strong) KMJob *job;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSWindow *progressSheet;
@@ -408,6 +413,90 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
             [self run:request destination:save.URL];
     }];
 }
+// A passive scan never changes focus during a transfer, sheet or graph.
+// Debounce rapid changes and discard results superseded by a foreground job.
+- (void)scheduleUSBCheck:(NSTimeInterval)delay {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(checkUSB) object:nil];
+    [self performSelector:@selector(checkUSB) withObject:nil afterDelay:delay];
+}
+- (void)usbChanged {
+    self.usbRevision++;
+    self.usbPending=YES;
+    self.usbRetry=YES;
+    [self scheduleUSBCheck:0.35];
+}
+- (void)checkUSB {
+    if(!self.usbPending || self.finished || self.catalogView)return;
+    if(self.job || self.window.attachedSheet || self.usbScanning) {
+        [self scheduleUSBCheck:0.45];
+        return;
+    }
+    self.usbScanning=YES;
+    NSUInteger revision=self.usbRevision;
+    NSInteger ticket=self.loadTicket;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        @autoreleasepool {
+            NSDictionary *reply=[[KMJob new] execute:@{@"kind":@"devices"}];
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.usbScanning=NO;
+                if(self.finished || self.catalogView)return;
+                if(revision!=self.usbRevision || ticket!=self.loadTicket || self.job || self.window.attachedSheet) {
+                    [self scheduleUSBCheck:0.4];
+                    return;
+                }
+                NSArray *next=reply[@"devices"];
+                // A new USB interface can become visible after the first event.
+                if(self.usbRetry && (!next || [next isEqual:self.meters])) {
+                    self.usbRetry=NO;
+                    [self scheduleUSBCheck:0.9];
+                    return;
+                }
+                self.usbPending=NO;
+                if(!next || [next isEqual:self.meters])return;
+                NSInteger row=self.selection;
+                NSDictionary *selected=self.devices && row>=0 && row<(NSInteger)self.meters.count ?
+                    self.meters[row] : self.device;
+                self.meters=next;
+                NSUInteger index=selected?[next indexOfObject:selected]:NSNotFound;
+                // Another meter changed. Preserve the active catalog and selection.
+                if(!self.devices && index!=NSNotFound)return;
+                self.initial=index==NSNotFound?0:(NSInteger)index;
+                self.status=nil;
+                self.savedCSV=nil;
+                self.devices=YES;
+                self.storage=NO;
+                self.device=nil;
+                self.entries=nil;
+                self.records=nil;
+                [self render];
+            });
+        }
+    });
+}
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    if(self.window && !self.job) [self usbChanged];
+}
+- (void)usbWake:(NSNotification *)notification { [self usbChanged]; }
+- (void)watchUSB {
+    __weak PZPicker *weakSelf=self;
+    self.usbMonitor=[KMUSBMonitor new];
+    self.usbMonitor.changed=^{[weakSelf usbChanged];};
+    if(![self.usbMonitor start]) {
+        // Fallback only if the system notification service is unavailable.
+        self.usbMonitor=nil;
+        self.usbFallback=[NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer){
+            if(!weakSelf.job && !weakSelf.catalogView && !weakSelf.usbPending)[weakSelf usbChanged];
+        }];
+    }
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(usbWake:)
+        name:NSWorkspaceDidWakeNotification object:nil];
+}
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [self.usbFallback invalidate];
+    self.usbMonitor=nil;
+}
 - (void)scan {
     [self run:@{@"kind":@"devices"} destination:nil];
 }
@@ -449,6 +538,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
         self.loadTicket++;
         self.window.contentView=self.catalogView;
         self.catalogView=nil;
+        if(self.usbPending)[self scheduleUSBCheck:0];
         self.window.acceptsMouseMovedEvents=NO;
         self.window.title=@"KM003C Offline Recordings";
         [self.window makeFirstResponder:self.table?:self.primary];
@@ -740,6 +830,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     [self render];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+    [self watchUSB];
     [self scan];
 }
 - (void)render {
@@ -812,7 +903,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
         NSView *box=panel(card(),16);
         place(root,box,24,199+banner,-24,-74);
         NSString *headline=!connected?@"Connect your meter":(self.devices?@"Ready to read":@"No saved recordings");
-        NSString *body=!connected?@"Connect the HID/PC port to your Mac with a USB data cable, then choose Refresh.":
+        NSString *body=!connected?@"Connect the HID/PC port to your Mac with a USB data cable. The meter will appear automatically.":
             (self.devices?@"Choose List Recordings to see the sessions saved on this meter. Your data stays on your Mac.":
              @"Finish a recording on the meter, then go back to the device list and open it again.");
         place(box,glyph(!connected?@"cable.connector":@"waveform",26,accent()),22,23,34,34);
