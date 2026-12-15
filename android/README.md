@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 1.1.0
+# KM003C Recordings for Android 1.4.0
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -15,21 +15,28 @@ claims only vendor interface 0. It has no internet or broad storage permission.
    KM003C port marked HID/PC. The other connectors are for the power path.
 3. Open KM003C Recordings. Grant access for this USB connection. If the app
    is already open, tap Refresh if needed. Connect only one KM003C at a time.
-4. Tap a recording. Choose Compatible CSV, CSV with custom interval, or
-   Raw JSON. Save to Downloads. Wait until the saved filename appears.
-5. Open Files, then Downloads / KM003C, or tap Share file in the app.
+   The connection panel shows its serial number when available. Tap the
+   info icon for About, or Browse storage for sample limits, bytes used
+   by readings, sample span and the duration reported by the meter.
+4. Tap View graph next to a recording to inspect it directly. During the
+   transfer, you can see the number of readings received and cancel.
+   The app holds the converted CSV in memory while the graph is open.
+   Tap Save CSV to keep a copy without another USB transfer.
+5. For an immediate file export, tap Export, choose Compatible CSV or
+   Raw JSON. Save to Downloads writes to Downloads / KM003C. Choose location
+   opens the Android file picker after conversion. Both destinations also
+   work from Save CSV in the graph. Tap Share file to send the saved file.
 
 Compatible CSV uses the Mac seven-column format. Wh and Ah use each
 current row over the preceding interval with no averaging. The first row
-starts at zero. When enough stable counters suggest a different interval,
-choose the interval used to record the data. A custom interval accepts
-0.001 to 120 seconds. Neither CSV option requires the final charge and
+starts at zero. The meter's saved interval sets the time step. CSV export requires a valid interval. CSV does not require the final charge and
 energy counters to match the meter's catalog. Raw JSON retains that check.
 The meter is read-only. This app has no live recording or deletion action.
 
 If the meter is missing, unlock the phone, check the HID/PC port, try
 another data cable, and close any other USB meter app. If the selected
-recording changes, refresh the list and select the updated entry. Stay in
+recording changes, the app refreshes the list and asks before using a new
+sample count or interval. If the name is missing or duplicated, reselect. Stay in
 the app until saving completes.
 
 ## Build
@@ -60,10 +67,12 @@ Recording intervals now come from header byte 0x11 in seconds. The value at
 whose CSV timestamps used an incorrect step. Raw JSON retains interval_ms
 and the legacy metadata word and adds max_samples and completion_marker.
 
-## Viewing a CSV in version 1.1.0
+## Viewing recordings and CSV files
 
 Tap View graph on a newly saved CSV, or tap Open CSV graph on the main screen
 and choose a file from Downloads / KM003C or another document provider.
+Tap Open CSV within the graph to switch files. Canceling or selecting an
+invalid file leaves the original graph open.
 The meter can be disconnected. The viewer reads the seven columns of a
 Compatible CSV from either the Android or Mac app. Raw JSON is not supported.
 The viewer uses the file's timestamps, including custom intervals, as written.
@@ -72,7 +81,11 @@ The viewer uses the file's timestamps, including custom intervals, as written.
   to select the nearest sample by time. Use the arrows to step by one row.
 - Pinch to zoom and move two fingers together to pan. The plus and minus
   buttons zoom around the selected reading. Reset shows the full time range.
-- Tap a measurement to switch the chart to W, A, V, Wh, Ah or ohms.
+- Tap tiles to show or hide any of the six traces. Long-press a tile
+  to isolate it and long-press again to restore the previous selection.
+  The app remembers your selection. Drag across the small timeline to
+  zoom in. Drag the highlighted window to move it, or drag its edges
+  to adjust it. Tap Full range to include readings marked off scale.
   All six readouts come from the same row and preserve its decimal precision.
   The vertical scale adjusts to the visible readings. The horizontal scale
   shows elapsed time. The exact CSV timestamp appears in milliseconds.

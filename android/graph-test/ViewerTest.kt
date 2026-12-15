@@ -19,6 +19,119 @@ import org.robolectric.annotation.*
 class ViewerTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    @Test
+    fun storage() {
+        val rows =
+            catalog(
+                """[{"name":"A04.d","count":4376,"ms":1000,"limit":10000,"key":"abc","reported":4400}]"""
+                    .toByteArray()
+            )
+        rule.setContent { MaterialTheme { BrowseStorage(rows) {} } }
+        rule.onNodeWithText("10,000").assertIsDisplayed()
+        rule.onNodeWithText("4,400 s").assertIsDisplayed()
+        rule.onNodeWithText("4,375 s").assertIsDisplayed()
+        rule.onAllNodesWithText("70,016 bytes").assertCountEquals(2)
+        save("Storage")
+    }
+
+    @Test
+    fun aboutPage() {
+        rule.setContent { MaterialTheme { About(true, true, "000123") {} } }
+        rule.onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
+        rule.onNodeWithText("000123").assertIsDisplayed()
+        save("About")
+    }
+
+    @Test
+    fun openAndSave() {
+        var opened = false
+        var custom: Boolean? = null
+        val d = sampleData()
+        val show = androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            MaterialTheme {
+                GraphViewer(d, save = { show.value = true }, openCsv = { opened = true }) {}
+                if (show.value)
+                    GraphDestination({ show.value = false }) {
+                        custom = it
+                        show.value = false
+                    }
+            }
+        }
+        rule.onNodeWithText("Open CSV").assertIsDisplayed().performClick()
+        Assert.assertTrue(opened)
+        save("MeterGraph")
+        rule.onNodeWithText("Save CSV").performClick()
+        rule.onNodeWithText("Choose location…").performClick()
+        Assert.assertEquals(true, custom)
+        rule.onNodeWithText("Save CSV").performClick()
+        rule.onNodeWithText("Save to Downloads").performClick()
+        Assert.assertEquals(false, custom)
+    }
+
+    @Test
+    fun rawLocation() {
+        var request: Pair<Boolean, Boolean>? = null
+        rule.setContent {
+            MaterialTheme {
+                ExportSheet(Recording("A04.d", 4376, 1000, "a"), {}) { raw, custom ->
+                    request = raw to custom
+                }
+            }
+        }
+        rule.onNodeWithText("Raw JSON").performClick()
+        rule.onNodeWithText("Choose location…").performClick()
+        Assert.assertEquals(true to true, request)
+    }
+
+    @Test
+    fun changedList() {
+        val r = Recording("A01.d", 12, 1000, "old")
+        var accepted: Boolean? = null
+        rule.setContent {
+            MaterialTheme {
+                ConfirmChange(Change(r, r.copy(count = 13), false, true, false)) { accepted = it }
+            }
+        }
+        rule.onNodeWithText("Cancel").performClick()
+        Assert.assertEquals(false, accepted)
+        rule.onNodeWithText("View updated recording").performClick()
+        Assert.assertEquals(true, accepted)
+    }
+
+    @Test
+    fun exportDocumentRoundTrip() {
+        val input = File("src/test/resources/mac.csv").readBytes()
+        val file = ExportDocument("A04.csv", "text/csv", input)
+        val intent = file.intent()
+        Assert.assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, intent.action)
+        Assert.assertEquals("A04.csv", intent.getStringExtra(android.content.Intent.EXTRA_TITLE))
+        Assert.assertEquals("text/csv", intent.type)
+        val out = File(rule.activity.cacheDir, "chosen.csv")
+        val uri = android.net.Uri.fromFile(out)
+        file.write(rule.activity.contentResolver, uri)
+        Assert.assertArrayEquals(input, out.readBytes())
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[MeterModel::class.java]
+        fun awaitRead() {
+            rule.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                vm.status == null
+            }
+        }
+        vm.openGraph(uri, "chosen.csv")
+        awaitRead()
+        Assert.assertEquals("chosen.csv", vm.graph?.name)
+        val first = vm.graph
+        vm.openGraph(android.net.Uri.fromFile(File(rule.activity.cacheDir, "missing.csv")))
+        awaitRead()
+        Assert.assertSame(first, vm.graph)
+        Assert.assertNotNull(vm.problem)
+        vm.openGraph(uri, "second.csv")
+        awaitRead()
+        Assert.assertEquals("second.csv", vm.graph?.name)
+        Assert.assertNull(vm.problem)
+    }
+
     private fun save(tag: String) {
         rule.waitForIdle()
         val bitmap =

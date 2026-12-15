@@ -13,7 +13,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
-import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
@@ -27,9 +26,67 @@ object Bridge {
     external fun read(fd: Int, key: String, raw: Boolean, transfer: MeterTransfer): ByteArray
 }
 
-data class Recording(val name: String, val count: Int, val ms: Int, val key: String)
+data class Recording(
+    val name: String,
+    val count: Int,
+    val ms: Int,
+    val key: String,
+    val limit: Long = 0,
+    val reported: Long? = null,
+) {
+    val bytes: Long
+        get() = count * 16L
 
-data class Saved(val name: String, val uri: Uri, val mime: String)
+    fun refreshed(rows: List<Recording>) =
+        rows.singleOrNull { it.name == name }?.takeIf { it.count > 0 }
+
+    fun sameTiming(other: Recording) = count == other.count && ms == other.ms
+}
+
+internal fun catalog(bytes: ByteArray): List<Recording> {
+    val rows = JSONArray(bytes.decodeToString())
+    return List(rows.length()) { i ->
+        val m = rows.getJSONObject(i)
+        Recording(
+            m.getString("name"),
+            m.getInt("count"),
+            m.getInt("ms"),
+            m.getString("key"),
+            m.getLong("limit"),
+            m.getLong("reported"),
+        )
+    }
+}
+
+data class Change(
+    val original: Recording,
+    val updated: Recording,
+    val raw: Boolean,
+    val view: Boolean,
+    val custom: Boolean,
+)
+
+class ExportDocument(val name: String, val mime: String, val bytes: ByteArray) {
+    var pickerStarted = false
+
+    fun intent() =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+
+    fun write(resolver: ContentResolver, uri: Uri) {
+        val stream =
+            resolver.openOutputStream(uri, "w") ?: error("Unable to write to this location.")
+        stream.use { it.write(bytes) }
+    }
+}
+
+data class Saved(val name: String, val uri: Uri, val mime: String, val custom: Boolean = false) {
+    val location
+        get() = if (custom) "Saved as $name" else "Saved to Downloads / KM003C"
+}
 
 class MeterModel(private val app: Application) : AndroidViewModel(app) {
     private val usb = app.getSystemService(UsbManager::class.java)
@@ -60,14 +117,48 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     fun closeGraph() {
         graph = null
         preview = null
+        resumeCatalog()
     }
 
-    fun saveGraph() {
+    var serial by mutableStateOf<String?>(null)
+        private set
+
+    var pendingSave by mutableStateOf<ExportDocument?>(null)
+        private set
+
+    var change by mutableStateOf<Change?>(null)
+        private set
+
+    fun saveGraph(custom: Boolean) {
         val loaded = preview ?: return
-        runTask("Saving CSV…") {
+        runTask("Saving CSV…") { save(loaded.recording, false, loaded.csv, custom) }
+    }
+
+    private fun displayName(uri: Uri) =
+        runCatching {
+                val column = android.provider.OpenableColumns.DISPLAY_NAME
+                app.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+            }
+            .getOrNull()
+
+    fun finishSave(uri: Uri?) {
+        val file = pendingSave
+        pendingSave = null
+        if (uri == null) {
+            resumeCatalog()
+            return
+        }
+        if (file == null) {
+            problem = "The export is no longer in memory. Please start it again."
+            return
+        }
+        runTask("Saving file…") {
             last =
                 withContext(Dispatchers.IO) {
-                    save(loaded.recording, false) { it.write(loaded.csv) }
+                    file.write(app.contentResolver, uri)
+                    Saved(displayName(uri) ?: file.name, uri, file.mime, true)
                 }
         }
     }
@@ -77,25 +168,27 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             graph =
                 withContext(Dispatchers.IO) {
                     val resolver = app.contentResolver
-                    val name =
-                        filename
-                            ?: runCatching {
-                                    val column = android.provider.OpenableColumns.DISPLAY_NAME
-                                    resolver.query(uri, arrayOf(column), null, null, null)?.use {
-                                        if (it.moveToFirst()) it.getString(0) else null
-                                    }
-                                }
-                                .getOrNull()
-                            ?: "Recording.csv"
+                    val name = filename ?: displayName(uri) ?: "Recording.csv"
                     val stream =
                         resolver.openInputStream(uri)
                             ?: error("Unable to open this CSV. Select the file again.")
                     stream.bufferedReader().use { readGraph(it, name) }
                 }
+            preview = null
         }
 
     private var awaiting: String? = null
     private var generation = 0
+    // USB access can change while the system file picker is in front.
+    private var deferredCatalog = false
+
+    private fun resumeCatalog() {
+        if (deferredCatalog && pendingSave == null && status == null && graph == null) {
+            deferredCatalog = false
+            if (granted) sync(true)
+        }
+    }
+
     private val receiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -133,6 +226,13 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             if (changed) {
                 generation++
                 meter = next
+                change = null
+                deferredCatalog = false
+                serial =
+                    if (allowed)
+                        runCatching { next?.serialNumber?.trim()?.takeIf { it.isNotEmpty() } }
+                            .getOrNull()
+                    else null
                 granted = allowed
                 entries = null
                 problem = null
@@ -145,8 +245,10 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             if (!changed && !refresh) return
             if (next == null) {
                 if (refresh) problem = "No KM003C found. Check the cable and use the HID/PC port."
-            } else if (allowed && status == null) load(next)
-            else if (!allowed && refresh) {
+            } else if (allowed) {
+                if (status == null && pendingSave == null && graph == null) load(next)
+                else deferredCatalog = true
+            } else if (!allowed && refresh) {
                 awaiting = next.deviceName
                 val pi =
                     PendingIntent.getBroadcast(
@@ -163,8 +265,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun runTask(label: String, job: suspend () -> Unit) {
-        if (status != null) return
-        val start = generation
+        if (status != null || pendingSave != null) return
         status = label
         problem = null
         viewModelScope.launch {
@@ -183,7 +284,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             } finally {
                 status = null
                 transfer = null
-                if (start != generation && granted) sync(true)
+                resumeCatalog()
             }
         }
     }
@@ -235,26 +336,27 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
         error("Transfer failed.")
     }
 
-    private fun load(d: UsbDevice) =
-        runTask("Reading recordings…") {
-            val rows = JSONArray(fetch(d).decodeToString())
-            entries =
-                List(rows.length()) { i ->
-                    val m = rows.getJSONObject(i)
-                    Recording(
-                        m.getString("name"),
-                        m.getInt("count"),
-                        m.getInt("ms"),
-                        m.getString("key"),
-                    )
-                }
-        }
+    private fun load(d: UsbDevice) = runTask("Reading recordings…") { entries = catalog(fetch(d)) }
 
-    fun export(r: Recording, raw: Boolean) = download(r, raw, false)
+    fun export(r: Recording, raw: Boolean, custom: Boolean = false) =
+        download(r, raw, false, custom)
 
-    fun viewRecording(r: Recording) = download(r, false, true)
+    fun viewRecording(r: Recording) = download(r, false, true, false)
 
-    private fun download(r: Recording, raw: Boolean, view: Boolean) {
+    fun resolveChange(accept: Boolean) {
+        val request = change ?: return
+        change = null
+        if (accept) download(request.updated, request.raw, request.view, request.custom, false)
+    }
+
+    private fun download(
+        original: Recording,
+        raw: Boolean,
+        view: Boolean,
+        custom: Boolean,
+        recover: Boolean = true,
+    ) {
+        var r = original
         val d = meter ?: return
         if (entries?.contains(r) != true || !granted) {
             problem = "Refresh the recording list and try again."
@@ -268,7 +370,32 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             last = null
             val monitor = MeterTransfer(r.name)
             transfer = monitor
-            val bytes = fetch(d, r.key, raw, monitor)
+            val bytes =
+                try {
+                    fetch(d, r.key, raw, monitor)
+                } catch (e: IOException) {
+                    if (e.message != "KM_STALE") throw e
+                    check(meter == d && granted) { "Meter disconnected. Reconnect and refresh." }
+                    monitor.update("Refreshing recording list")
+                    val fresh = catalog(fetch(d, monitor = monitor))
+                    entries = fresh
+                    val updated = r.refreshed(fresh)
+                    check(recover && updated != null) {
+                        "Recording list refreshed. Choose a recording again."
+                    }
+                    if (!r.sameTiming(updated)) {
+                        change = Change(r, updated, raw, view, custom)
+                        return@runTask
+                    }
+                    r = updated
+                    try {
+                        fetch(d, r.key, raw, monitor)
+                    } catch (retry: IOException) {
+                        if (retry.message != "KM_STALE") throw retry
+                        entries = catalog(fetch(d, monitor = monitor))
+                        error("Recordings are still changing. Finish recording and select again.")
+                    }
+                }
             val content =
                 if (raw) bytes
                 else
@@ -292,12 +419,12 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 graph = model.data
             } else {
                 monitor.commit()
-                last = withContext(Dispatchers.IO) { save(r, raw) { it.write(content) } }
+                save(r, raw, content, custom)
             }
         }
     }
 
-    private fun save(r: Recording, raw: Boolean, write: (OutputStream) -> Unit): Saved {
+    private suspend fun save(r: Recording, raw: Boolean, bytes: ByteArray, custom: Boolean) {
         val base =
             r.name.substringBefore('.').replace(Regex("[^A-Za-z0-9_-]"), "").ifEmpty { "Recording" }
         val stamp =
@@ -305,6 +432,11 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", java.util.Locale.US))
         val name = "$base-$stamp" + if (raw) "-raw.json" else "-converted.csv"
         val mime = if (raw) "application/json" else "text/csv"
+        if (custom) pendingSave = ExportDocument(name, mime, bytes)
+        else last = withContext(Dispatchers.IO) { saveToDownloads(name, mime, bytes) }
+    }
+
+    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray): Saved {
         val resolver = app.contentResolver
         val values =
             ContentValues().apply {
@@ -320,7 +452,9 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("Could not create a file in Downloads.")
         try {
-            (resolver.openOutputStream(uri) ?: error("Could not open Downloads.")).use(write)
+            (resolver.openOutputStream(uri) ?: error("Could not open Downloads.")).use {
+                it.write(bytes)
+            }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             check(resolver.update(uri, values, null, null) == 1) {

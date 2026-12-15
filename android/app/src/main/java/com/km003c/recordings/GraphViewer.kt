@@ -148,6 +148,8 @@ fun GraphViewer(
     saved: String? = null,
     saving: Boolean = false,
     error: String? = null,
+    status: String? = null,
+    openCsv: (() -> Unit)? = null,
     close: () -> Unit,
 ) {
     BackHandler { if (!saving) close() }
@@ -295,14 +297,22 @@ fun GraphViewer(
                             )
                     }
                     if (compact) controls()
+                    if (openCsv != null)
+                        TextButton(
+                            onClick = openCsv,
+                            enabled = !saving,
+                            contentPadding = PaddingValues(horizontal = 5.dp),
+                        ) {
+                            Text("Open CSV", color = Trace, maxLines = 1)
+                        }
                     if (save != null)
                         TextButton(
                             onClick = save,
-                            enabled = !saving && saved == null,
+                            enabled = !saving,
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         ) {
                             Text(
-                                if (saving) "Saving…"
+                                if (saving) "Busy…"
                                 else if (saved != null) "Saved ✓" else "Save CSV",
                                 color = Trace,
                                 maxLines = 1,
@@ -316,9 +326,9 @@ fun GraphViewer(
                         Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f))
                     }
                 }
-                if (error != null || saved != null)
+                if (error != null || saved != null || status != null)
                     Text(
-                        error ?: "Saved to Downloads / KM003C",
+                        error ?: status ?: saved.orEmpty(),
                         color = if (error != null) Cursor else Trace,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,

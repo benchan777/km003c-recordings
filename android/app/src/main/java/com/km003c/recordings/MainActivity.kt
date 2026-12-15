@@ -69,17 +69,57 @@ class MainActivity : ComponentActivity() {
                     bars.isAppearanceLightStatusBars = lightUi
                     bars.isAppearanceLightNavigationBars = lightUi
                 }
+                val picker =
+                    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri
+                        ->
+                        if (uri != null) model.openGraph(uri)
+                    }
+                val openCsv: () -> Unit = { picker.launch(arrayOf("*/*")) }
+                val create =
+                    rememberLauncherForActivityResult(
+                        ActivityResultContracts.StartActivityForResult()
+                    ) { result ->
+                        model.finishSave(
+                            if (result.resultCode == RESULT_OK) result.data?.data else null
+                        )
+                    }
+                val pending = model.pendingSave
+                LaunchedEffect(pending) {
+                    if (pending != null && !pending.pickerStarted) {
+                        pending.pickerStarted = true
+                        try {
+                            create.launch(pending.intent())
+                        } catch (e: Exception) {
+                            model.finishSave(null)
+                            model.problem =
+                                "Could not open the file picker. Try saving to Downloads."
+                        }
+                    }
+                }
                 if (graph != null)
-                    GraphViewer(
-                        graph,
-                        save = if (model.preview != null) model::saveGraph else null,
-                        saved = if (model.preview != null) model.last?.name else null,
-                        saving = model.status == "Saving CSV…",
-                        error = if (model.preview != null) model.problem else null,
-                        close = model::closeGraph,
-                    )
+                    key(graph) {
+                        var destination by
+                            androidx.compose.runtime.saveable.rememberSaveable {
+                                mutableStateOf(false)
+                            }
+                        if (destination)
+                            GraphDestination({ destination = false }) { custom ->
+                                destination = false
+                                model.saveGraph(custom)
+                            }
+                        GraphViewer(
+                            graph,
+                            save = if (model.preview != null) ({ destination = true }) else null,
+                            saved = if (model.preview != null) model.last?.location else null,
+                            saving = model.status != null || pending != null,
+                            status = model.status,
+                            error = model.problem,
+                            openCsv = openCsv,
+                            close = model::closeGraph,
+                        )
+                    }
                 else
-                    Home(model, list) { saved ->
+                    Home(model, list, openCsv) { saved ->
                         try {
                             val send =
                                 Intent(Intent.ACTION_SEND).apply {
@@ -91,7 +131,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             startActivity(Intent.createChooser(send, "Share recording"))
                         } catch (e: Exception) {
-                            model.problem = "Open Downloads / KM003C in Files to share your export."
+                            model.problem = "Open the saved file in Files to share your export."
                         }
                     }
             }
@@ -113,7 +153,7 @@ private val Deep = Color(0xff103336)
 private val Mint = Color(0xff76efd1)
 private val Muted = Color(0xffbcd4d2)
 
-private fun seconds(ms: Int) =
+internal fun seconds(ms: Int) =
     ms.toBigDecimal().movePointLeft(3).stripTrailingZeros().toPlainString()
 
 private fun duration(r: Recording): String {
@@ -165,19 +205,27 @@ private fun MeterGraphic() {
 }
 
 @Composable
-private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
+private fun Home(vm: MeterModel, list: LazyListState, openCsv: () -> Unit, share: (Saved) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val busy = vm.status != null
+    val busy = vm.status != null || vm.pendingSave != null
     val view = LocalView.current
     DisposableEffect(busy) {
         view.keepScreenOn = busy
         onDispose { view.keepScreenOn = false }
     }
     var choice by remember(vm.meter, vm.entries) { mutableStateOf<Recording?>(null) }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) vm.openGraph(uri)
-        }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val details = vm.entries
+    if (page == "about") {
+        About(vm.meter != null, vm.granted, vm.serial) { page = "" }
+        return
+    }
+    if (page == "storage" && details != null) {
+        BrowseStorage(details) { page = "" }
+        return
+    }
+    LaunchedEffect(details) { if (details == null && page == "storage") page = "" }
+    vm.change?.let { ConfirmChange(it, vm::resolveChange) }
     val ready = vm.granted
     val connected = vm.meter != null
     val rows = vm.entries
@@ -212,6 +260,9 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
                             )
+                        }
+                        IconButton(onClick = { page = "about" }, enabled = !busy) {
+                            Icon(Icons.Default.Info, "About")
                         }
                         IconButton(onClick = { vm.sync(true) }, enabled = !busy) {
                             Icon(Icons.Default.Refresh, "Refresh")
@@ -249,7 +300,13 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(top = 6.dp),
                                     )
-                                    Text("USB-C meter", color = Muted, fontSize = 14.sp)
+                                    Text(
+                                        if (ready)
+                                            vm.serial?.let { "Serial $it" } ?: "Serial unavailable"
+                                        else "USB-C meter",
+                                        color = Muted,
+                                        fontSize = 14.sp,
+                                    )
                                 }
                                 MeterGraphic()
                             }
@@ -314,11 +371,8 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                             contentColor = colors.onSurface,
                         ) {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(
-                                    "Saved to Downloads / KM003C",
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(saved.name, fontSize = 14.sp)
+                                Text(saved.location, fontWeight = FontWeight.SemiBold)
+                                if (!saved.custom) Text(saved.name, fontSize = 14.sp)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (saved.mime == "text/csv")
                                         Button(
@@ -342,7 +396,7 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
-                        onClick = { picker.launch(arrayOf("*/*")) },
+                        onClick = openCsv,
                     ) {
                         Row(
                             Modifier.padding(16.dp),
@@ -367,12 +421,20 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                 }
                 if (ready && rows != null) {
                     item {
-                        Text(
-                            "On the meter  ·  ${rows.size}",
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "On the meter  ·  ${rows.size}",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { page = "storage" }, enabled = !busy) {
+                                Text("Browse storage")
+                            }
+                        }
                     }
                     if (rows.isEmpty())
                         item {
@@ -407,7 +469,7 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
                     }
                 item {
                     Text(
-                        "Files stay on your phone unless you share them. The originals stay on the meter.",
+                        "Exports go to Downloads / KM003C or a location you choose. Originals stay on the meter.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(4.dp, 10.dp),
@@ -417,16 +479,16 @@ private fun Home(vm: MeterModel, list: LazyListState, share: (Saved) -> Unit) {
         }
     }
     choice?.let { r ->
-        ExportSheet(r, { choice = null }) { raw ->
+        ExportSheet(r, { choice = null }) { raw, custom ->
             choice = null
-            vm.export(r, raw)
+            vm.export(r, raw, custom)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean) -> Unit) {
+internal fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean, Boolean) -> Unit) {
     var mode by remember { mutableIntStateOf(if (r.ms > 0) 0 else 1) }
     ModalBottomSheet(
         onDismissRequest = close,
@@ -482,11 +544,19 @@ private fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean) -> Unit
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(
-                onClick = { save(mode == 1) },
+                onClick = { save(mode == 1, false) },
                 enabled = mode == 1 || r.ms > 0,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 Text("Save to Downloads")
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { save(mode == 1, true) },
+                enabled = mode == 1 || r.ms > 0,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+                Text("Choose location…")
             }
         }
     }

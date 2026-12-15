@@ -217,3 +217,12 @@ The device list updates when you connect or disconnect a meter. You can still in
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.8.2.zip`
 - SHA-256 `bf3d90cc1bf8864c6ddaca40ebc021b9251c4fcd9b730225afbed3790cf8664b`
+
+## Android 1.4.0 · More control over recordings
+
+Added About, storage totals, recording details and the meter serial number. Choose where to save an export or open another CSV from the graph. The app refreshes a changed recording list and asks before using a new reading count or interval.
+
+- Build 7 · `android-v1.4.0`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.4.0.apk`
+- SHA-256 `11adab9b068969db9462f3d282962cd0e57707f40321978c325c95ae0bccbebc`

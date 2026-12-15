@@ -1,0 +1,197 @@
+package com.km003c.recordings
+
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import java.text.NumberFormat
+
+private fun Number.formatted() = NumberFormat.getIntegerInstance().format(this)
+
+@Composable
+private fun DetailPage(title: String, back: () -> Unit, items: LazyListScope.() -> Unit) {
+    BackHandler(onBack = back)
+    Surface(
+        Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = back) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to recordings")
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                content = items,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Details(title: String, vararg rows: Pair<String, String>) {
+    Surface(shape = RoundedCornerShape(20.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            rows.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        label,
+                        Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        value,
+                        Modifier.weight(1f),
+                        fontWeight = FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun About(connected: Boolean, granted: Boolean, serial: String?, back: () -> Unit) {
+    DetailPage("About", back) {
+        item {
+            Details(
+                "KM003C Recordings",
+                "Version" to BuildConfig.VERSION_NAME,
+                "Build" to BuildConfig.VERSION_CODE.toString(),
+                "USB library" to "km003c-rs 0.4.0 (modified)",
+            )
+        }
+        item {
+            Details(
+                "POWER-Z KM003C",
+                "USB status" to
+                    (if (granted) "Connected"
+                    else if (connected) "Access required" else "Disconnected"),
+                "Serial number" to (serial ?: "Unavailable"),
+                "USB VID / PID" to "5FC9 / 0063",
+            )
+        }
+        item {
+            Details(
+                "This phone",
+                "Device" to Build.MODEL,
+                "Android" to Build.VERSION.RELEASE,
+                "API level" to Build.VERSION.SDK_INT.toString(),
+            )
+        }
+        item {
+            Text(
+                "Viewing a recording keeps its CSV in memory. Saving creates a separate copy and leaves the meter unchanged.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BrowseStorage(rows: List<Recording>, back: () -> Unit) {
+    DetailPage("Browse storage", back) {
+        item {
+            Details(
+                "Meter storage",
+                "Recordings" to rows.size.formatted(),
+                "Readings" to rows.sumOf { it.count.toLong() }.formatted(),
+                "Sample data" to (rows.sumOf { it.bytes }.formatted() + " bytes"),
+            )
+        }
+        item {
+            Text(
+                "Sizes count 16 bytes per reading. The meter reports duration separately from the span between the first and last readings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(rows) { r ->
+            Details(
+                r.name,
+                "Readings" to r.count.formatted(),
+                "Sample limit" to (r.limit.takeIf { it > 0 }?.formatted() ?: "Unknown"),
+                "Sample data" to (r.bytes.formatted() + " bytes"),
+                "Interval" to (if (r.ms > 0) seconds(r.ms) + " s" else "Unknown"),
+                "Sample span" to
+                    (if (r.ms > 0)
+                        (((r.count - 1).coerceAtLeast(0).toLong() * r.ms / 1000).formatted() + " s")
+                    else "Unknown"),
+                "Meter duration" to (r.reported?.let { it.formatted() + " s" } ?: "Unknown"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ConfirmChange(request: Change, resolve: (Boolean) -> Unit) {
+    fun describe(r: Recording) = r.count.formatted() + " readings at " + seconds(r.ms) + " s"
+    AlertDialog(
+        onDismissRequest = { resolve(false) },
+        title = { Text(request.original.name + " changed") },
+        text = {
+            Text(
+                "The meter now lists " +
+                    describe(request.updated) +
+                    " instead of " +
+                    describe(request.original) +
+                    "."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { resolve(true) }) {
+                Text(if (request.view) "View updated recording" else "Export updated recording")
+            }
+        },
+        dismissButton = { TextButton(onClick = { resolve(false) }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun GraphDestination(close: () -> Unit, save: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Save CSV") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { save(false) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Save to Downloads")
+                }
+                OutlinedButton(onClick = { save(true) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose location…")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
