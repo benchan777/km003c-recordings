@@ -82,6 +82,13 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     return p;
 }
 
+// A recording page scrolls as a single document beneath the unified toolbar.
+// The inner table scroll view only hosts AppKit's native column headers.
+@interface KMHeaderScroll:NSScrollView @end
+@implementation KMHeaderScroll
+- (void)scrollWheel:(NSEvent *)event { [self.nextResponder scrollWheel:event]; }
+@end
+
 @interface KMRecordingTable:NSTableView @end
 @implementation KMRecordingTable
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -149,8 +156,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     }
 }
 
-@interface KMHistoryDocument:NSView @end
-@implementation KMHistoryDocument
+@interface KMFlippedDocument:NSView @end
+@implementation KMFlippedDocument
 - (BOOL)isFlipped { return YES; }
 @end
 
@@ -596,6 +603,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     } else if(self.catalogView){
         if(self.job)return;
         self.loadTicket++;
+        if([self.catalogView isKindOfClass:NSScrollView.class])
+            self.window.styleMask|=NSWindowStyleMaskFullSizeContentView;
         self.window.contentView=self.catalogView;
         self.catalogView=nil;
         if(self.usbPending)[self scheduleUSBCheck:0];
@@ -609,6 +618,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.catalogView=self.window.contentView;
     }
     KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceData:source];
+    self.window.styleMask&=~NSWindowStyleMaskFullSizeContentView;
     self.window.contentView=graph;
     graph.originalLog=original;
     self.window.title=name;
@@ -764,7 +774,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     scroll.hasHorizontalScroller=NO;
     place(root,scroll,24,72,-6,-68);
     CGFloat width=NSWidth(root.bounds)-48;
-    KMHistoryDocument *doc=[[KMHistoryDocument alloc] initWithFrame:NSMakeRect(0,0,width,1)];
+    KMFlippedDocument *doc=[[KMFlippedDocument alloc] initWithFrame:NSMakeRect(0,0,width,1)];
     CGFloat y=0;
     for(NSArray *entry in releases) {
         BOOL installed=[self.info[@"CFBundleShortVersionString"] isEqual:entry[0]];
@@ -876,6 +886,10 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     return cell;
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)notice {
+    if(self.graphButton && self.selection>=0 && self.table.window && NSApp.currentEvent.type==NSEventTypeKeyDown){
+        NSView *page=self.table.enclosingScrollView.superview;
+        [page scrollRectToVisible:[self.table convertRect:[self.table rectOfRow:self.selection] toView:page]];
+    }
     self.primary.enabled=!self.job && self.selection>=0;
     self.graphButton.enabled=self.rawGraphButton.enabled=!self.job && self.selection>=0;
 }
@@ -908,8 +922,10 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     }else place(root,total,-26,y+2,152,20);
     NSView *box=[NSView new];
     place(root,box,12,y+32,-12,self.primary?-70:-10);
-    NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,650,180)];
-    scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;
+    Class host=self.graphButton?KMHeaderScroll.class:NSScrollView.class;
+    NSScrollView *scroll=[[host alloc] initWithFrame:NSMakeRect(0,0,650,180)];
+    scroll.automaticallyAdjustsContentInsets=NO;
+    scroll.hasVerticalScroller=!self.graphButton;scroll.autohidesScrollers=YES;
     scroll.borderType=NSNoBorder;scroll.drawsBackground=NO;
     place(box,scroll,8,8,-8,-8);
     self.table=[[KMRecordingTable alloc] initWithFrame:scroll.contentView.bounds];
@@ -938,7 +954,16 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [self.table reloadData];
     NSInteger item=MAX(0,MIN(self.initial,(NSInteger)self.rows.count-1));
     [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:item] byExtendingSelection:NO];
-    [self.table scrollRowToVisible:item];
+    if(self.graphButton){
+        NSScrollView *page=(NSScrollView *)self.window.contentView;
+        CGFloat bottom=NSMaxY([self.table rectOfRow:self.rows.count-1]);
+        CGFloat available=NSHeight(scroll.contentView.bounds);
+        [root setFrameSize:NSMakeSize(NSWidth(root.bounds),NSHeight(root.bounds)+ceil(bottom-available)+4)];
+        [root layoutSubtreeIfNeeded];
+        [page tile];
+        [root scrollPoint:NSMakePoint(0,-page.contentInsets.top)];
+        if(item>0)[root scrollRectToVisible:[self.table convertRect:[self.table rectOfRow:item] toView:root]];
+    }else [self.table scrollRowToVisible:item];
     [self.window makeFirstResponder:self.table];
 }
 - (void)addButtons:(NSView *)root {
@@ -1091,7 +1116,6 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)render {
     self.table.delegate=nil;self.table.dataSource=nil;
     self.table=nil;self.primary=nil;self.graphButton=nil;self.rawGraphButton=nil;
-    self.window.contentView=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
         self.back=@"Quit";
@@ -1110,8 +1134,22 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSString *status=self.data[@"status"];
     BOOL success=[status hasPrefix:@"Saved "];
     CGFloat banner=status.length?(success?54:98):0;
-    NSView *root=self.window.contentView;
     [self updateToolbar];
+    NSView *root;
+    if(list && !self.devices && !self.storage){
+        self.window.styleMask|=NSWindowStyleMaskFullSizeContentView;
+        NSScrollView *page=[[NSScrollView alloc] initWithFrame:self.window.contentView.bounds];
+        page.borderType=NSNoBorder;page.drawsBackground=NO;
+        page.hasVerticalScroller=YES;page.autohidesScrollers=YES;
+        self.window.contentView=page;
+        root=[[KMFlippedDocument alloc] initWithFrame:NSMakeRect(0,0,page.contentSize.width,640)];
+        root.autoresizingMask=NSViewWidthSizable;
+        page.documentView=root;
+    }else{
+        self.window.styleMask&=~NSWindowStyleMaskFullSizeContentView;
+        root=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
+        self.window.contentView=root;
+    }
     NSView *hero=[NSView new];
     place(root,hero,0,0,0,78);
     NSColor *light=connected?NSColor.systemGreenColor:muted();

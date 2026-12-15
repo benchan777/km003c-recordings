@@ -44,6 +44,18 @@ int main(void) {
         assert(picker.table.numberOfRows==1 && picker.table.menu.numberOfItems==5);
         assert([[picker.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Export"]);
         snapshot(picker.window,@"Recordings.png");
+        NSMutableArray *many=[NSMutableArray array];
+        for(int i=0;i<44;i++){
+            NSMutableDictionary *record=[picker.records.firstObject mutableCopy];
+            record[@"name"]=[NSString stringWithFormat:@"Demo%02d.d",i];
+            [many addObject:record];
+        }
+        picker.records=many;picker.initial=43;
+        [picker render];[picker.window display];
+        NSScrollView *page=(NSScrollView *)picker.window.contentView;
+        assert(page.documentVisibleRect.origin.y>0);
+        assert(NSHeight(picker.table.enclosingScrollView.contentView.bounds)>=NSMaxY([picker.table rectOfRow:43]));
+        snapshot(picker.window,@"Many.png");
         [picker storagePage:nil];[picker.window display];assert(picker.storage);
         [picker onClose:nil];assert(!picker.storage);
         NSMutableArray *samples=[NSMutableArray array];
