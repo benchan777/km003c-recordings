@@ -514,3 +514,12 @@ The unified toolbar brings together open, refresh, storage and export actions. R
 - Apple Silicon only, built with Xcode 27.2 on macOS. Liquid Glass requires macOS 26 or newer. Earlier supported systems use standard AppKit controls.
 - `KM003C-Offline-Recordings-Mac-v2.0.0.zip`
 - SHA-256 `b0cd70a0b3c671dc64a1dc93085acc27ccf9472e9407bbab8b5c78550d278405`
+
+## Mac 2.0.1 · Compact toolbar
+
+The unified toolbar uses smaller symbols and tighter spacing. On macOS 26 and later the graph background extends beneath the native Liquid Glass toolbar.
+
+- Build 38 · `mac-v2.0.1`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.0.1.zip`
+- SHA-256 `8e08228b7f50d074aec4df6e90faf08c55e0ce61a221c14c4fea159c5d03bc41`
