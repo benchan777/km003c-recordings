@@ -45,13 +45,24 @@ assert.equal(yes.calls.length,1);assert.equal(yes.questions.length,1);
 assert.equal(yes.files[0],yes.log);assert.equal(yes.stages.at(-1)[0],"Final totals differ");
 for(const n of ["-1,721,211","-20,405,210","-1,721,221","-20,405,332"])assert(yes.questions[0].includes(n));
 const negCsv=test({...review,job:{csv:true,item:differing}});
-assert.equal(negCsv.questions.length,0);assert(negCsv.files[0].includes("11.966,-0.216,-2.58466,-55.3981"));
+assert.equal(negCsv.questions.length,0);assert(negCsv.files[0].includes("11.966,0.216,2.58466,55.3981"));
+const mixedItem={...item,sample_count:4};
+const mixed={item:mixedItem,job:{item:mixedItem},samples:[0,-2,1,1].map((a,index)=>({
+    index,voltage_uv:9000000,current_ua:a*1000000,energy_uwh:-456,charge_uah:-123
+}))};
+const mixedCsv=test(mixed).files[0];
+assert.deepEqual(mixedCsv.trim().split("\r\n").slice(2),[
+    "9,2,18,4.5,0.005000,0.000556,1000",
+    "9,1,9,9,0.002500,0.000278,2000",
+    "9,1,9,9,0.000000,0.000000,3000"
+]);
+assert.equal(test({...mixed,job:{item:mixedItem,kind:"graph"}}).graphs[0],mixedCsv);
 for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},{item:{...differing,final_charge_uah:null}},
     {samples:[{...negative,current_ua:null}]},{errors:["Invalid packet"]}]){
     const r=test({...review,...changes,approve:true});
     assert(r.result.error);assert(!r.files.length);assert(!r.questions.length);
 }
-console.log("Signed JSON totals, single-download review, cancellation and signed CSV passed.");
+console.log("Signed JSON totals, single-download review, cancellation and positive CSV passed.");
 for(const opts of [{samples:samples.slice(1)},{samples:[...samples].reverse()},{item:{...item,filename:"B.d"}},
     {cancel:true},{exists:true},{errors:["timed out","timed out"]},{errors:["bad packet"]}]){
     const r=test(opts);assert(r.result.error);assert.equal(r.files.length,0);

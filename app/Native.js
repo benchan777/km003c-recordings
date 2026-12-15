@@ -28,10 +28,11 @@ function makeCsv(log, update) {
             wh += v * a * ms / 3600000;
             ah += a * ms / 3600000;
         }
-        // The compatible format derives W and ohms from the displayed V and A.
-        const vd = Number(v.toFixed(3)), ad = Number(a.toFixed(3));
+        // Accumulate with the original signs. Only the displayed results use
+        // magnitudes, so a change of direction still offsets the running totals.
+        const vd = Number(Math.abs(v).toFixed(3)), ad = Number(Math.abs(a).toFixed(3));
         csv.push([plain(vd), plain(ad), compact(vd * ad), ad ? compact(vd / ad) : "0",
-                  wh.toFixed(6), ah.toFixed(6), i * ms].join(","));
+                  Math.abs(wh).toFixed(6), Math.abs(ah).toFixed(6), i * ms].join(","));
         if (update && ((i + 1) % 256 === 0 || i + 1 === log.samples.length)) update(i + 1, log.samples.length);
     });
     return csv.join("\r\n") + "\r\n";

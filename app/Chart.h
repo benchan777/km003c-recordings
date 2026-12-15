@@ -31,6 +31,7 @@ static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,i
             hi=fmax(hi,g->rows[i].value[col]);
         }
     }
+    int nonnegative=lo>=0;
     double range=hi-lo;
     if(range<=0 || range<fmax(1e-18,fabs(lo)*1e-13)){
         double margin=fmax(.001,fabs(lo)*.05);
@@ -42,7 +43,7 @@ static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,i
     if(col==2 && (shown&2))upper+=range*.18;
     if(col==1 && (shown&4))lower-=range*.10;
     if(col==5 && (shown&16))upper+=range*.22;
-    if(lo>=0)lower=fmax(0,lower);
+    if(nonnegative)lower=fmax(0,lower);
     double unit=pow(10,floor(log10((upper-lower)/divisions)));
     const double choices[]={1,1.2,1.5,2,2.5,3,4,5,6,7.5,8,10,12,15,20};
     for(size_t i=0;i<sizeof(choices)/sizeof(*choices);i++) {
@@ -52,7 +53,7 @@ static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,i
         // Center any spare ticks, without needlessly going below zero.
         double room=floor((base+step*divisions-upper)/step);
         base-=ceil(room*.5)*step;
-        if(lo>=0)base=fmax(0,base);
+        if(nonnegative)base=fmax(0,base);
         return (KMAxis){base,base+step*divisions,step,focus};
     }
     return (KMAxis){lower,upper,(upper-lower)/divisions,focus};

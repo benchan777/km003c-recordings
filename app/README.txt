@@ -88,3 +88,5 @@ The window follows the Mac's light or dark appearance. Select an export
 format beside Export. Duration is the span from the first sample to the
 last. Browse Storage and double-click a recording to inspect its metadata.
 The USB protocol and CSV calculations are unchanged from 1.4.4.
+
+Version 1.11.0 shows absolute values for CSV measurements and graphs. The app calculates Wh and Ah with the original signs before formatting the results. Raw JSON keeps the original signs.

@@ -32,7 +32,7 @@ static void check(KMGraph *g,unsigned mask,double w,double h,int full) {
     unsigned actual=0;
     for(int k=0;k<c.count;k++) {
         int col=c.column[k];actual|=1u<<col;
-        KMAxis a=c.axis[col];assert(isfinite(a.step) && a.high>a.low && a.step>0);
+        KMAxis a=c.axis[col];assert(a.low>=0 && isfinite(a.step) && a.high>a.low && a.step>0);
         for(int i=c.first;i<=c.last;i++) {
             double v=g->rows[i].value[col];
             if(full || !kmOutside(a,v))assert(a.low<=v && v<=a.high);

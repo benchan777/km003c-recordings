@@ -44,10 +44,14 @@ int main(int argc,char **argv) {
     FILE *f=fopen(argv[1],"r");assert(f);
     char fixture[65536]={0};assert(fread(fixture,1,sizeof(fixture)-1,f)>0);fclose(f);
     KMGraph g=load(fixture);
-    assert(kmScale(&g,2,0,g.count-1).below==0);
     assert(g.count==140 && g.rows[139].ms==695000);
+    // With both directions shown as magnitudes, only the initial zero
+    // falls outside the cluster of readings around 23 W.
+    KMScale watts=kmScale(&g,2,0,g.count-1);
+    assert(watts.below==1 && watts.above==0 && watts.low==23.0165);
+    assert(g.rows[0].value[2]==0 && kmScale(&g,2,0,3).low==0);
     assert(kmAt(&g,0)==0 && kmAt(&g,1)==139 && kmAt(&g,.5)==69);
-    assert(kmNearest(&g,14250)==3 && g.rows[3].value[1]<0);
+    assert(kmNearest(&g,14250)==3 && g.rows[3].value[1]==1.934 && !strcmp(g.rows[3].raw[1],"1.934"));
     const char *expected[]={"11.901","1.934","23.0165","6.15357","0.031972","0.002686"};
     for(int i=0;i<6;i++)assert(!strcmp(g.rows[1].raw[i],expected[i]));
     for(int i=0;i<g.count;i++)assert(g.rows[g.selected].value[2]>=g.rows[i].value[2]);
@@ -60,6 +64,15 @@ int main(int argc,char **argv) {
     g=load(HEADER LINE "0\n" LINE "1\n" LINE "100\n" LINE "300\n" LINE "2000\n");
     assert(kmNearest(&g,199)==2 && kmNearest(&g,201)==3);
     exercise(&g);kmFree(&g);
+    g=load(HEADER "5,1,5,5,0,0,0\n-5.000,-1.20,-6,-4.167,-5.0e-3,-0.000000,1000");
+    assert(g.selected==1 && g.rows[1].ms==1000);
+    const char *magnitudes[]={"5.000","1.20","6","4.167","5.0e-3","0.000000"};
+    for(int j=0;j<6;j++){
+        assert(!signbit(g.rows[1].value[j]));
+        assert(!strcmp(g.rows[1].raw[j],magnitudes[j]));
+    }
+    kmFree(&g);
+    reject(HEADER "-5,--1,5,5,0,0,0");
     reject("");reject("not,a,csv");reject(HEADER);
     reject(HEADER LINE "0\n" LINE "0");reject(HEADER LINE "1\n" LINE "0");
     reject(HEADER "0,1,NaN,1,1,1,0");reject(HEADER "1,2,3");

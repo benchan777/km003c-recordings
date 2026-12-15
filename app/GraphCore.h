@@ -77,9 +77,12 @@ static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
         char *end;
         for(int i=0;i<6;i++){
             if(v[i][strspn(v[i],"+-0123456789.eE")])goto invalid;
-            r->raw[i]=v[i];errno=0;
+            errno=0;
             r->value[i]=strtod(v[i],&end);
             if(*end || errno || !isfinite(r->value[i]) || fabs(r->value[i])>1e20)goto invalid;
+            // Normalize after parsing: keep fractional zeros and exponent signs intact.
+            r->value[i]=fabs(r->value[i]);
+            r->raw[i]=v[i]+(v[i][0]=='-');
         }
         if(v[6][strspn(v[6],"0123456789")])goto invalid;
         errno=0;r->ms=strtoll(v[6],&end,10);

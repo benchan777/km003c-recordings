@@ -271,3 +271,12 @@ If the final reading and meter summary disagree, compare both sets of counters a
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.10.1.zip`
 - SHA-256 `17d7133ed2af2d9eddeb4eef3a34abcbf0858eebdefc4f0f8a03aba47c5ed4fd`
+
+## Mac 1.11.0 · Positive readings
+
+CSV exports and graphs show the magnitude of each reading, including when you open older files. Timing and the calculation of energy and capacity are unchanged. Raw JSON keeps the original signs.
+
+- Build 22 · `mac-v1.11.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.11.0.zip`
+- SHA-256 `608a9e2b7b7ec668c4bb9b9f9cf84ea2b7331ebac33ccdfeed5821a36b3113ef`
