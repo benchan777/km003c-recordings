@@ -75,10 +75,55 @@ function run(argv) {
     ui.includeStandardAdditions = true;
     const title = "KM003C Offline Recordings";
     const cli = argv[0];
+    let appIcon=null;
+    try {
+        const path=String(cli).replace(/\/[^/]+$/,"/../Resources/AppIcon.icns");
+        appIcon=$.NSImage.alloc.initWithContentsOfFile(path);
+        if (appIcon) $.NSApplication.sharedApplication.applicationIconImage=appIcon;
+    } catch (_) {}
     const fm = $.NSFileManager.defaultManager;
     function ask(message, buttons, defaultButton) {
         return ui.displayDialog(message, {withTitle:title, buttons, defaultButton}).buttonReturned;
     }
+    // Choices are data in a picker. Commands live on labeled buttons below it.
+    function picker(heading, detail, label, items, initial, buttons, back) {
+        const fallback = () => {
+            // Preserve separate action buttons even on Macs where the accessory
+            // controls cannot be initialized through the scripting bridge.
+            const action = ask(heading + "\n\n" + detail,buttons,buttons[0]);
+            if (action !== buttons[0] || !items.length) return {action,index:initial};
+            const pick = ui.chooseFromList(items,{withTitle:heading,withPrompt:label,
+                defaultItems:[items[initial] || items[0]],okButtonName:buttons[0],cancelButtonName:back});
+            return pick && pick.length ? {action,index:items.indexOf(pick[0])} : {action:back,index:-1};
+        };
+        let alert, dropdown;
+        try {
+            alert=$.NSAlert.alloc.init;
+            alert.messageText=heading;
+            try {if (appIcon) alert.icon=appIcon;} catch (_) {}
+            alert.informativeText=detail;
+            if (items.length) {
+                const content=$.NSView.alloc.initWithFrame($.NSMakeRect(0,0,375,52));
+                const titleLabel=$.NSTextField.alloc.initWithFrame($.NSMakeRect(0,31,375,17));
+                titleLabel.stringValue=label;
+                titleLabel.editable=false; titleLabel.selectable=false;
+                titleLabel.bezeled=false; titleLabel.drawsBackground=false;
+                dropdown=$.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(0,0,375,28),false);
+                dropdown.addItemsWithTitles($(items));
+                dropdown.selectItemAtIndex(Math.max(0,Math.min(initial,items.length-1)));
+                content.addSubview(titleLabel);content.addSubview(dropdown);
+                alert.accessoryView=content;
+            }
+            buttons.forEach(name=>{
+                const button=alert.addButtonWithTitle(name);
+                if(name===back) button.keyEquivalent="\u001b";
+            });
+            try {$.NSApplication.sharedApplication.activateIgnoringOtherApps(true);} catch (_) {}
+        } catch (_) {return fallback();}
+        const response=Number(alert.runModal)-1000;
+        return {action:buttons[response]||back,index:dropdown?Number(dropdown.indexOfSelectedItem):-1};
+    }
+
     function shell(args) {
         return ui.doShellScript(args.map(quote).join(" "));
     }
@@ -126,17 +171,19 @@ function run(argv) {
         return result === suggested ? evidence.ms : recorded;
     }
     function storage(entries, meter) {
-        const labels = entries.map((e,i) => (i+1)+". "+e.filename+"  ·  "+e.sample_count+" readings");
-        if (!labels.length) {
+        const rows = entries.map((e,i) => (i+1)+". "+e.filename+"  ·  "+e.sample_count+" readings");
+        if (!rows.length) {
             ask(meter+" / Recordings\n\nNo saved recordings in the meter’s catalog.",["OK"],"OK");
             return;
         }
+        let index=0;
         while (true) {
-            const picked=ui.chooseFromList(labels, {withTitle:"Meter Storage",withPrompt:
-                meter+" / Recordings\n"+entries.length+" saved entries. The USB interface exposes this catalog, not a browseable disk.",
-                defaultItems:[labels[0]],okButtonName:"Details",cancelButtonName:"Back"});
-            if (!picked || !picked.length) return;
-            const item=entries[labels.indexOf(picked[0])];
+            const picked=picker("Meter Storage",
+                meter+" / Recordings\n"+entries.length+" saved entries. This is the meter’s read-only catalog.",
+                "Saved recording",rows,index,["Details","Back"],"Back");
+            if (picked.action!=="Details") return;
+            index=picked.index;
+            const item=entries[index];
             if (!item) return;
             ask("Recordings / "+item.filename+"\n\nReadings: "+item.sample_count+
                 "\nReported interval: "+item.interval_ms/1000+" s\nReported duration: "+
@@ -280,28 +327,25 @@ function run(argv) {
         if (!cli || !fm.isExecutableFileAtPath(cli)) throw Error("The app’s bundled USB helper is missing. Unzip a fresh copy.");
         let selectedKey = null;
         const key = d => d.serial ? "serial:" + d.serial + ":" + d.bus + ":" + d.address : d.bus + ":" + d.address;
-        const refresh = "Refresh device list";
+
         while (true) {
             // Only enumerate USB descriptors during launch and refresh.
             // The chosen device is opened only when List Recordings is pressed.
             const connected = devices();
             if (!connected.length) {
-                if (ask("No POWER-Z KM003C detected. Connect the meter’s HID port with a USB data cable, then refresh.",
-                        ["Quit", "Refresh"], "Refresh") !== "Refresh") return;
+                const empty=picker("Power-Z Meters","No KM003C detected. Connect the meter’s HID port using a USB data cable.",
+                    "",[],0,["Refresh","Quit"],"Quit");
+                if (empty.action !== "Refresh") return;
                 continue;
             }
-            const labels = connected.map((device, i) => (i + 1) + ". POWER-Z KM003C" +
-                (device.serial ? "  ·  Serial " + device.serial : "  ·  USB address " + device.address));
-            const preferred = connected.findIndex(d => key(d) === selectedKey);
-            const picked = ui.chooseFromList(labels.concat([refresh]), {
-                withTitle: title, withPrompt: "Choose a detected Power-Z meter.",
-                defaultItems: [labels[preferred >= 0 ? preferred : 0]], okButtonName: "List Recordings",
-                cancelButtonName: "Quit"
-            });
-            if (!picked || !picked.length) return;
-            if (picked[0] === refresh) continue;
-            const deviceIndex = labels.indexOf(picked[0]);
-            const device = connected[deviceIndex];
+            const labels=connected.map((device,i)=>(i+1)+". POWER-Z KM003C"+
+                (device.serial ? "  ·  Serial "+device.serial : "  ·  USB address "+device.address));
+            const preferred=connected.findIndex(d=>key(d)===selectedKey);
+            const picked=picker("Power-Z Meters","Choose a connected meter to see the recordings saved on it.",
+                "Detected meter",labels,Math.max(0,preferred),["List Recordings","Refresh","Quit"],"Quit");
+            if (picked.action==="Quit") return;
+            if (picked.action==="Refresh") continue;
+            const device=connected[picked.index];
             if (!device) throw Error("The selected meter was not recognized.");
             selectedKey = key(device);
             // Keep the current catalog until the user switches devices or returns.
@@ -310,20 +354,30 @@ function run(argv) {
                 const recordings = entries.map((item, i) =>
                     (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
+                let savedIndex=0;
                 while (true) {
-                    const browse="Browse Meter Storage";
-                    const choice = ui.chooseFromList(recordings.concat([browse]), {withTitle: title,
-                        withPrompt: meterLabel + " — choose a saved recording.",
-                        defaultItems: [recordings[0] || browse], okButtonName: "Continue", cancelButtonName: "Devices"});
-                    if (!choice || !choice.length) break;
-                    if (choice[0] === browse) {storage(entries,meterLabel);continue;}
-                    const index = recordings.indexOf(choice[0]), item = entries[index];
+                    if (!recordings.length) {
+                        const empty=picker("Saved Recordings",meterLabel+" has no saved recordings.",
+                            "",[],0,["Browse Storage","Back to Devices"],"Back to Devices");
+                        if (empty.action==="Browse Storage") storage(entries,meterLabel);
+                        else break;
+                        continue;
+                    }
+                    const choice=picker("Saved Recordings",meterLabel+"\n"+recordings.length+
+                        " recordings. Choose one to export, or browse the meter’s read-only catalog.",
+                        "Recording",recordings,savedIndex,["Export…","Browse Storage","Back to Devices"],"Back to Devices");
+                    if (choice.action==="Back to Devices") break;
+                    savedIndex=Math.max(0,choice.index);
+                    if (choice.action==="Browse Storage") {storage(entries,meterLabel);continue;}
+                    const index=choice.index, item=entries[index];
                     if (!item) throw Error("The recording selection was not recognized.");
                     const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
-                    const action=ui.chooseFromList(formats,{withTitle:title,withPrompt:"Export "+item.filename+".",
-                        defaultItems:[formats[0]],okButtonName:"Continue",cancelButtonName:"Back"});
-                    if (!action || !action.length) continue;
-                    const format = action[0] === formats[2] ? "json" : "csv";
+                    const formatChoice=picker("Export " + item.filename,
+                        "Compatible CSV uses the reported interval and checks it against the stored counters. Choose a custom interval to override it.",
+                        "File format",formats,0,["Continue","Back"],"Back");
+                    if (formatChoice.action!=="Continue"||!formats[formatChoice.index]) continue;
+                    const action=[formats[formatChoice.index]];
+                    const format=action[0]===formats[2]?"json":"csv";
                     let override=null;
                     if (action[0]===formats[1]) {
                         try {override=customInterval(item.interval_ms);}

@@ -46,3 +46,12 @@ Fixed a progress window error that could prevent CSV or raw JSON export from sta
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.2.1.zip`
 - SHA-256 `239ad6fac23d41ef21b3aabeb8353252a92baad7d9336743971f6b843ea770b3`
+
+## Mac 1.3 · Dedicated recording controls
+
+Moved Refresh and Browse Storage out of the selection lists and into separate buttons. Added the POWER-Z app icon.
+
+- Build 6 · `mac-v1.3`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.3.zip`
+- SHA-256 `3dbe8860fe3012c0c9425afe815824db47e5f624aae47e3f004d07f8580d24f7`

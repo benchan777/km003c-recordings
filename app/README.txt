@@ -37,3 +37,10 @@ Version 1.2:
 
 Version 1.2.1 fixes a macOS object-bridging error in the progress window
 that could occur before CSV or raw JSON export began.
+
+Version 1.3 separates actions from selections: Refresh is a button on the
+meter screen, and Browse Storage is a button on the recordings screen.
+The app icon uses the POWER-Z logo for identification. This is an
+unofficial utility and is not affiliated with ChargerLAB or POWER-Z.
+
+Logo source: https://www.power-z.com/ (site icon).
