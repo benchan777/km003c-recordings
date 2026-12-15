@@ -370,3 +370,12 @@ Read elapsed time in hours, minutes and seconds in the graph and hover panel. Th
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.13.0.zip`
 - SHA-256 `5048bf96741e9c8688e770ee98f92ebaacbb56bc96bf497cf3df89fdcbdba745`
+
+## Android 1.8.0 · Graph time and visible span
+
+Read elapsed time in hours, minutes and seconds. The timeline shows the total duration, then the visible span as you zoom or adjust the selected range.
+
+- Build 13 · `android-v1.8.0`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.8.0.apk`
+- SHA-256 `57b85ca8a314724cf59b389b9d470ff3b0d4f54d283768774ae501dbebdb6178`

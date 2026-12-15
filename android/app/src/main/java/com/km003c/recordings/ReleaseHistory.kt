@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.8.0",
+            13,
+            "Graph time and visible span",
+            "Read elapsed time in hours, minutes and seconds. The timeline shows the total duration, then the visible span as you zoom or adjust the selected range.",
+        ),
+        Release(
             "1.7.1",
             12,
             "Simpler graph controls",

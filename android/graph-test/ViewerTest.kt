@@ -69,7 +69,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Simpler graph controls").assertIsDisplayed()
+        rule.onNodeWithText("Graph time and visible span").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -252,6 +252,7 @@ class ViewerTest {
             swipe(Offset(width * .22f, center.y), Offset(width * .73f, center.y), 300)
         }
         rule.onNodeWithText("Reset").assertIsEnabled()
+        rule.onNodeWithText("Visible span").assertIsDisplayed()
         save("A04range")
         rule.onNodeWithText("Reset").performClick()
         rule.onNodeWithText("Reset").assertIsNotEnabled()
@@ -269,6 +270,10 @@ class ViewerTest {
         rule.onNodeWithText("Capacity").performClick()
         rule.onNodeWithText("Resistance").performClick()
         save("landscapeSix")
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithText("Visible span").assertIsDisplayed()
+        rule.onNodeWithText("36m 27.5s").assertIsDisplayed()
+        save("landscapeSpan")
     }
 
     @Test
@@ -356,6 +361,16 @@ class ViewerTest {
                 GraphViewer(d) {}
             }
         }
+        rule.onNodeWithText("Total duration").assertIsDisplayed()
+        rule.onNodeWithText("10m 0s").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithText("Visible span").assertIsDisplayed()
+        rule.onNodeWithText("5m 0s").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithText("2m 30s").assertIsDisplayed()
+        rule.onNodeWithText("Reset").performClick()
+        rule.onNodeWithText("Visible span").assertDoesNotExist()
+        rule.onNodeWithText("10m 0s").assertIsDisplayed()
         save("viewer")
         fun sample() =
             rule
@@ -371,6 +386,7 @@ class ViewerTest {
         rule.onRoot().performTouchInput { swipe(Offset(420f, canvasY), Offset(990f, canvasY), 400) }
         val after = sample()
         Assert.assertNotEquals(before, after)
+        rule.onNodeWithText(graphDuration(d.rows[after.split(' ')[1].toInt() - 1].ms)).assertIsDisplayed()
         val pos = after.split(' ')[1].toInt() - 1
         rule.onNodeWithText(d.rows[pos].raw[1] + " A").assertExists()
         rule.onNodeWithText("Current").performClick()

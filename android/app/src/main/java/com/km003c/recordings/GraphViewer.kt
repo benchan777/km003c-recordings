@@ -205,7 +205,7 @@ fun GraphViewer(
             horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
-                elapsed(point.ms),
+                graphDuration(point.ms),
                 color = Cursor,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = with(density) { 15.dp.toSp() },
@@ -366,12 +366,23 @@ fun GraphViewer(
                     val off =
                         if (fullRange) "All readings shown"
                         else if (clipped > 0) clipped.toString() + " off scale" else ""
-                    Text(
-                        point.ms.toString() + " ms",
-                        fontSize = 12.sp,
-                        color = Pale,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                        Text(
+                            if (zoomed) "Visible span" else "Total duration",
+                            color = Pale,
+                            fontSize = with(density) { 11.dp.toSp() },
+                            lineHeight = with(density) { 14.dp.toSp() },
+                            maxLines = 1,
+                        )
+                        Text(
+                            graphDuration(data.spanMillis(window)),
+                            color = if (zoomed) Trace else PaleText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = with(density) { 13.dp.toSp() },
+                            lineHeight = with(density) { 17.dp.toSp() },
+                            maxLines = 1,
+                        )
+                    }
                     if (off.isNotEmpty()) {
                         Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
                         TextButton(

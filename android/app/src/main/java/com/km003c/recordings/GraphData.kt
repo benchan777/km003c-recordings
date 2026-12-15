@@ -32,6 +32,10 @@ class GraphData(val name: String, val rows: List<Reading>) {
     val minSpan =
         (1..rows.lastIndex).minOfOrNull { rows[it].ms - rows[it - 1].ms }?.toDouble() ?: 1.0
 
+    // A one-row plot uses a 1 ms drawing width but has no actual duration.
+    // Measure the entire visible window even when its edges fall between samples.
+    fun spanMillis(window: Viewport) = if (rows.size == 1) 0L else window.width.roundToLong()
+
     fun nearest(ms: Double): Int {
         val result = rows.binarySearch { it.ms.toDouble().compareTo(ms) }
         if (result >= 0) return result
@@ -143,6 +147,18 @@ fun readGraph(input: Reader, name: String): GraphData {
     }
     require(rows.isNotEmpty()) { "This file contains no readings. Choose a KM003C CSV." }
     return GraphData(name, rows).also { it.allBands }
+}
+
+// Explicit units for the selected reading and the visible time span.
+// The plot ticks keep their compact clock format.
+internal fun graphDuration(ms: Long): String = buildString {
+    val seconds = ms / 1000
+    if (seconds >= 3600) append(seconds / 3600).append("h ")
+    if (seconds >= 60) append(seconds / 60 % 60).append("m ")
+    append(seconds % 60)
+    val fraction = ms % 1000
+    if (fraction != 0L) append('.').append(fraction.toString().padStart(3, '0').trimEnd('0'))
+    append('s')
 }
 
 fun elapsed(ms: Long, precise: Boolean = true): String {
