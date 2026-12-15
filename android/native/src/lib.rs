@@ -74,14 +74,16 @@ mod bridge {
     use tokio::time::timeout;
     use km003c_lib::KM003C;
 
-    async fn transfer(fd:OwnedFd,key:String,raw:bool)->Result<Vec<u8>>{
+    async fn transfer(fd:OwnedFd,key:String,raw:bool, counts:&std::cell::Cell<(usize,usize)>)->Result<Vec<u8>>{
         let mut meter=timeout(Duration::from_secs(20),KM003C::from_android_fd(fd)).await
             .map_err(|_|"Opening the meter timed out.")?.map_err(|e|format!("Open meter: {e}"))?;
         let entries=timeout(Duration::from_secs(20),meter.request_log_metadata()).await
             .map_err(|_|"Catalog timed out.")?.map_err(|e|format!("Read catalog: {e}"))?;
         if key.is_empty() {return Ok(catalog(&entries))}
         let entry=selected(entries,&key)?;
-        let log=timeout(Duration::from_secs(180),meter.download_offline_log_with_counters(entry,mode(raw))).await
+        counts.set((0,usize::from(entry.sample_count)));
+        let download=meter.download_offline_log_with_progress(entry,mode(raw),|n,total|counts.set((n,total)));
+        let log=timeout(Duration::from_secs(180),download).await
             .map_err(|_|"Download timed out.")?.map_err(|e|format!("Download: {e}"))?;
         drop(meter);
         Ok(output(log,raw))
@@ -89,7 +91,7 @@ mod bridge {
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_km003c_recordings_Bridge_read(
-        mut env:JNIEnv, _:JObject, fd:jint, selection:JString, raw:jboolean
+        mut env:JNIEnv, _:JObject, fd:jint, selection:JString, raw:jboolean, monitor:JObject
     )->jbyteArray{
         let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Vec<u8>>{
             if fd<0 {return Err("USB connection closed.".into())}
@@ -97,7 +99,27 @@ mod bridge {
             // SAFETY: the Android caller scopes the connection to this call.
             let owned=unsafe {BorrowedFd::borrow_raw(fd)}.try_clone_to_owned().map_err(|e|e.to_string())?;
             let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e|e.to_string())?;
-            rt.block_on(transfer(owned,key,raw!=0))
+            // This single-thread runtime polls the Android monitor on the calling
+            // JNI thread, including when the meter has not sent a packet yet.
+            rt.block_on(async {
+                let counts=std::cell::Cell::new((0usize,0usize));
+                let work=transfer(owned,key,raw!=0,&counts);
+                tokio::pin!(work);
+                let mut timer=tokio::time::interval(Duration::from_millis(75));
+                timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        value=&mut work => return value,
+                        _=timer.tick() => {
+                            let (done,total)=counts.get();
+                            let keep=env.call_method(&monitor,"report","(II)Z",
+                                &[(done as jint).into(),(total as jint).into()])
+                                .and_then(|v|v.z()).map_err(|e|e.to_string())?;
+                            if !keep { return Err("Transfer cancelled.".into()) }
+                        }
+                    }
+                }
+            })
         })).unwrap_or_else(|_|Err("USB reader stopped. Reconnect the meter.".into()));
         match result {
             Ok(data)=>env.byte_array_from_slice(&data).map(|a|a.into_raw()).unwrap_or(std::ptr::null_mut()),

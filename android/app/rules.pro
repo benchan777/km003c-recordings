@@ -1,1 +1,2 @@
 -keep class com.km003c.recordings.Bridge { *; }
+-keep class com.km003c.recordings.MeterTransfer { boolean report(int,int); }

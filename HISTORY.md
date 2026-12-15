@@ -199,3 +199,12 @@ View Graph opens a recording without saving a file. Save CSV keeps a copy withou
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.8.1.zip`
 - SHA-256 `a59bfbbc127b4e8282bbfe6d44e986ce4df4a0482b5847c43134203ef99bd0fa`
+
+## Android 1.3.0 · Graphs straight from the meter
+
+View a recording without saving a file, then save the CSV without downloading it again. Compare up to six traces, hold a tile to isolate it and drag across the timeline to zoom. Downloads show progress and can be canceled.
+
+- Build 6 · `android-v1.3.0`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.3.0.apk`
+- SHA-256 `4351e260dc32ba9c3f29439d184ff23871f9902f4fd070ce286e5df91ae72b87`

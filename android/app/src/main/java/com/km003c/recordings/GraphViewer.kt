@@ -14,286 +14,759 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import java.util.Locale
 import kotlin.math.*
 
-private val Sea=Color(0xff103336)
-private val Trace=Color(0xff76efd1)
-private val Cursor=Color(0xffffc56b)
-private val Pale=Color(0xffbcd4d2)
-private val windowSaver=listSaver<Viewport,Double>({listOf(it.start,it.width)},{Viewport(it[0],it[1])})
+private val Night = Color(0xff111924)
+private val Panel = Color(0xff192330)
+private val PaleText = Color(0xffe8eef7)
+private val Mesh = Color(0xff3a485a)
+private val Metric.tint
+    get() =
+        when (this) {
+            Metric.VOLTAGE -> Color(0xff4be2a0)
+            Metric.CURRENT -> Color(0xffff6589)
+            Metric.POWER -> Color(0xff54b1ff)
+            Metric.ENERGY -> Color(0xffffb34e)
+            Metric.CAPACITY -> Color(0xffba99ff)
+            Metric.RESISTANCE -> Color(0xff56dce8)
+        }
+private val Trace = Color(0xff76efd1)
+private val Cursor = Color(0xffffc56b)
+private val Pale = Color(0xffb2c0d2)
+private val windowSaver =
+    listSaver<Viewport, Double>({ listOf(it.start, it.width) }, { Viewport(it[0], it[1]) })
 
 @Composable
-fun TraceIcon(color:Color) {
-    Canvas(Modifier.size(28.dp)){
-        val k=size.width/28
-        val path=Path().apply{
-            moveTo(1*k,19*k);lineTo(8*k,12*k);lineTo(13*k,17*k)
-            lineTo(20*k,6*k);lineTo(27*k,11*k)
+fun TraceIcon(color: Color) {
+    Canvas(Modifier.size(28.dp)) {
+        val k = size.width / 28
+        val path =
+            Path().apply {
+                moveTo(1 * k, 19 * k)
+                lineTo(8 * k, 12 * k)
+                lineTo(13 * k, 17 * k)
+                lineTo(20 * k, 6 * k)
+                lineTo(27 * k, 11 * k)
+            }
+        drawPath(
+            path,
+            color,
+            style = Stroke(2.4f * k, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(color.copy(alpha = .4f), Offset(k, 24 * k), Offset(27 * k, 24 * k), 2 * k)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RowScope.Tile(
+    m: Metric,
+    reading: Reading,
+    on: Boolean,
+    compact: Boolean,
+    toggle: () -> Unit,
+    solo: () -> Unit,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    val value = reading.raw[m.column] + " " + m.unit
+    val height = if (compact) 52.dp else 64.dp
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier.weight(1f)
+            .height(height)
+            .clip(shape)
+            .background(if (on) m.tint.copy(alpha = .12f).compositeOver(Panel) else Panel)
+            .border(1.dp, if (on) m.tint.copy(alpha = .74f) else Mesh, shape)
+            .semantics { selected = on }
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (on) "Hide trace" else "Show trace",
+                onLongClickLabel = "Isolate or restore traces",
+                onLongClick = solo,
+                onClick = toggle,
+            )
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val textSize = min(if (compact) 15f else 18f, maxWidth.value / (.58f * value.length))
+        val labelSize = min(12f, (maxWidth.value - 15f) / (.53f * m.title.length))
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Canvas(Modifier.size(11.dp)) {
+                    val k = size.width / 11
+                    drawRoundRect(
+                        if (on) m.tint else m.tint.copy(alpha = .7f),
+                        cornerRadius = CornerRadius(3 * k),
+                        style = if (on) Fill else Stroke(k),
+                    )
+                    if (on) {
+                        drawLine(Night, Offset(k * 2, k * 5.5f), Offset(k * 4.6f, k * 8), 1.5f * k)
+                        drawLine(Night, Offset(k * 4, k * 8), Offset(k * 9, k * 3), 1.5f * k)
+                    }
+                }
+                Text(
+                    m.title,
+                    fontSize = with(density) { labelSize.dp.toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = with(density) { 15.dp.toSp() },
+                    color = if (on) m.tint else Pale,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                value,
+                fontSize = with(density) { textSize.dp.toSp() },
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = with(density) { (textSize + 3).dp.toSp() },
+                color = if (on) Color.White else Pale,
+                maxLines = 1,
+            )
         }
-        drawPath(path,color,style=Stroke(2.4f*k,cap=StrokeCap.Round,join=StrokeJoin.Round))
-        drawLine(color.copy(alpha=.4f),Offset(k,24*k),Offset(27*k,24*k),2*k)
     }
 }
 
 @Composable
-fun GraphViewer(data:GraphData,close:()->Unit) {
-    BackHandler(onBack=close)
-    var metric by rememberSaveable { mutableStateOf(Metric.POWER) }
-    var selected by rememberSaveable { mutableIntStateOf(data.rows.indices.maxBy { data.rows[it].values[Metric.POWER.column] }) }
-    var window by rememberSaveable(stateSaver=windowSaver) { mutableStateOf(data.full) }
-    val colors=MaterialTheme.colorScheme
-    val point=data.rows[selected]
-    var fullRange by rememberSaveable(metric){mutableStateOf(false)}
-    val visible=remember(data,window){data.visible(window)}
-    val scale=remember(data,visible,metric){
-        graphScale(DoubleArray(visible.last-visible.first+1){data.rows[visible.first+it].values[metric.column]})
+fun GraphViewer(
+    data: GraphData,
+    save: (() -> Unit)? = null,
+    saved: String? = null,
+    saving: Boolean = false,
+    error: String? = null,
+    close: () -> Unit,
+) {
+    BackHandler { if (!saving) close() }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
+    var mask by
+        rememberSaveable(data) {
+            mutableIntStateOf(
+                prefs.getInt("traces", DEFAULT_TRACES).takeIf { it in 1..ALL_TRACES }
+                    ?: DEFAULT_TRACES
+            )
+        }
+    var previous by rememberSaveable(data) { mutableIntStateOf(0) }
+    var selected by
+        rememberSaveable(data) {
+            mutableIntStateOf(data.rows.indices.maxBy { data.rows[it].values[2] })
+        }
+    var window by rememberSaveable(data, stateSaver = windowSaver) { mutableStateOf(data.full) }
+    var fullRange by rememberSaveable(data) { mutableStateOf(false) }
+    val point = data.rows[selected]
+    val visible = remember(data, window) { data.visible(window) }
+    val fullBands = data.allBands
+    val bands =
+        remember(data, visible, mask) {
+            if (visible == data.rows.indices && mask == ALL_TRACES) fullBands
+            else data.bands(visible, mask)
+        }
+    fun change(w: Viewport) {
+        if (window != w) {
+            window = w
+            selected = selected.coerceIn(data.visible(w))
+        }
     }
-    val focused=!fullRange && scale.outside>0
-    fun change(next:Viewport) {
-        if(window==next)return
-        window=next
-        selected=selected.coerceIn(data.visible(next))
+    fun zoom(by: Float) {
+        val at = window.fraction(data.rows[selected].ms)
+        change(data.transform(window, by, at, at))
     }
-    fun zoom(factor:Float) {
-        val at=window.fraction(point.ms)
-        change(data.transform(window,factor,at,at))
+    fun step(by: Int) {
+        selected = (selected + by).coerceIn(data.rows.indices)
+        if (selected !in data.visible(window)) window = data.centered(selected, window)
     }
-    fun step(by:Int) {
-        selected=(selected+by).coerceIn(data.rows.indices)
-        if(selected !in data.visible(window))window=data.centered(selected,window)
+    fun switch(m: Metric, solo: Boolean) {
+        if (solo && mask != m.bit) {
+            if (previous == 0) previous = mask
+            mask = m.bit
+            return
+        }
+        mask = if (solo) previous.takeIf { it != 0 } ?: ALL_TRACES else toggleTrace(mask, m)
+        previous = 0
+        prefs.edit().putInt("traces", mask).apply()
     }
-    val zoomIn=window.width>data.minSpan
-    val zoomOut=window.width<data.full.width
-    Surface(color=colors.background,contentColor=colors.onSurface,modifier=Modifier.fillMaxSize()){
-        Box(Modifier.safeDrawingPadding(),contentAlignment=Alignment.TopCenter){
-            Column(Modifier.widthIn(max=860.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(16.dp,8.dp,16.dp,24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick=close){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back to recordings")}
-                    Column(Modifier.weight(1f)){
-                        Text("CSV graph",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                        Text(data.name,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+    val zoomed = window.width < data.full.width
+    val density = LocalDensity.current
+    val controls: @Composable RowScope.() -> Unit = {
+        IconButton(onClick = { step(-1) }, enabled = selected > 0) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                "Previous sample",
+                tint = if (selected > 0) PaleText else Mesh,
+            )
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                elapsed(point.ms),
+                color = Cursor,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = with(density) { 15.dp.toSp() },
+                lineHeight = with(density) { 18.dp.toSp() },
+                maxLines = 1,
+            )
+            Text(
+                "Sample " + (selected + 1) + " of " + data.rows.size,
+                fontSize = with(density) { 11.dp.toSp() },
+                lineHeight = with(density) { 15.dp.toSp() },
+                color = Pale,
+                maxLines = 1,
+            )
+        }
+        IconButton(onClick = { step(1) }, enabled = selected < data.rows.lastIndex) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                "Next sample",
+                tint = if (selected < data.rows.lastIndex) PaleText else Mesh,
+            )
+        }
+        IconButton(
+            onClick = { zoom(.5f) },
+            enabled = zoomed,
+            modifier = Modifier.semantics { contentDescription = "Zoom out" },
+        ) {
+            Canvas(Modifier.size(24.dp)) {
+                drawLine(
+                    if (zoomed) Trace else Mesh,
+                    Offset(5.dp.toPx(), center.y),
+                    Offset(19.dp.toPx(), center.y),
+                    2.dp.toPx(),
+                )
+            }
+        }
+        IconButton(onClick = { zoom(2f) }, enabled = window.width > data.minSpan) {
+            Icon(
+                Icons.Default.Add,
+                "Zoom in",
+                tint = if (window.width > data.minSpan) Trace else Mesh,
+            )
+        }
+    }
+    Surface(Modifier.fillMaxSize(), color = Night, contentColor = PaleText) {
+        BoxWithConstraints(Modifier.safeDrawingPadding().fillMaxSize()) {
+            val wide = maxWidth >= 660.dp
+            val compact = wide && maxHeight < 540.dp
+            val height = maxHeight.coerceAtLeast(if (compact) 336.dp else 574.dp)
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .height(height)
+                    .padding(horizontal = if (compact) 8.dp else 12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(if (compact) 48.dp else 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = close, enabled = !saving) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            "Back to recordings",
+                            tint = PaleText,
+                        )
                     }
-                    TextButton(onClick={change(data.full)},enabled=zoomOut){Text("Reset")}
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            data.name,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (compact) 15.sp else 17.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!compact)
+                            Text(
+                                if (save != null) "Meter recording" else "CSV graph",
+                                color = Pale,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                            )
+                    }
+                    if (compact) controls()
+                    if (save != null)
+                        TextButton(
+                            onClick = save,
+                            enabled = !saving && saved == null,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                if (saving) "Saving…"
+                                else if (saved != null) "Saved ✓" else "Save CSV",
+                                color = Trace,
+                                maxLines = 1,
+                            )
+                        }
+                    TextButton(
+                        onClick = { change(data.full) },
+                        enabled = zoomed,
+                        contentPadding = PaddingValues(horizontal = 7.dp),
+                    ) {
+                        Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f))
+                    }
                 }
-                Surface(shape=RoundedCornerShape(22.dp),color=Sea,contentColor=Color.White) {
-                    Column(Modifier.padding(horizontal=14.dp,vertical=8.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f).padding(start=3.dp)){
-                                Text(metric.title, fontSize=13.sp,color=Pale)
-                                Text(point.raw[metric.column]+" "+metric.unit,fontSize=23.sp,
-                                    fontWeight=FontWeight.SemiBold,color=Trace)
-                            }
-                            IconButton(onClick={zoom(.5f)},enabled=zoomOut,modifier=Modifier.semantics{contentDescription="Zoom out"}){
-                                Canvas(Modifier.size(24.dp)){drawLine(if(zoomOut)Trace else Pale.copy(alpha=.45f),
-                                    Offset(size.width*.2f,center.y),Offset(size.width*.8f,center.y),2.dp.toPx())}
-                            }
-                            IconButton(onClick={zoom(2f)},enabled=zoomIn){
-                                Icon(Icons.Default.Add,"Zoom in",tint=if(zoomIn)Trace else Pale.copy(alpha=.45f))
-                            }
-                        }
-                        val gestures=Modifier.pointerInput(data){
-                            awaitEachGesture {
-                                val first=awaitFirstDown(requireUnconsumed=false)
-                                first.consume()
-                                fun at(x:Float)=((x-56.dp.toPx())/(size.width-68.dp.toPx()).coerceAtLeast(1f)).coerceIn(0f,1f)
-                                fun select(x:Float) {
-                                    selected=data.nearest(window.time(at(x))).coerceIn(data.visible(window))
-                                }
-                                val original=selected
-                                select(first.position.x)
-                                var multi=false
-                                do {
-                                    val event=awaitPointerEvent()
-                                    val fingers=event.changes.count{it.pressed}
-                                    if(fingers>=2) {
-                                        if(!multi)selected=original
-                                        multi=true
-                                        val prev=event.calculateCentroid(useCurrent=false)
-                                        val now=event.calculateCentroid(useCurrent=true)
-                                        if(prev.isSpecified && now.isSpecified)
-                                            change(data.transform(window,event.calculateZoom(),at(prev.x),at(now.x)))
-                                    } else if(!multi && fingers==1)select(event.changes.first{it.pressed}.position.x)
-                                    event.changes.forEach{it.consume()}
-                                } while(event.changes.any{it.pressed})
-                            }
-                        }
-                        Plot(data,metric,window,selected,gestures,if(focused)scale else null)
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                            IconButton(onClick={step(-1)},enabled=selected>0) {
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"Previous sample",tint=if(selected>0)Trace else Pale.copy(alpha=.45f))
-                            }
-                            Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
-                                Text(elapsed(point.ms),color=Cursor,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-                                Text("Sample "+(selected+1)+" of "+data.rows.size,color=Pale,fontSize=12.sp)
-                            }
-                            IconButton(onClick={step(1)},enabled=selected<data.rows.lastIndex){
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"Next sample",tint=if(selected<data.rows.lastIndex)Trace else Pale.copy(alpha=.45f))
-                            }
-                        }
-                        if(scale.outside>0){
-                            Row(Modifier.fillMaxWidth().padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
-                                Text(if(focused)scale.label else "All readings shown",color=if(focused)Cursor else Pale,
-                                    fontSize=13.sp,modifier=Modifier.weight(1f))
-                                TextButton(onClick={fullRange=!fullRange}) {
-                                    Text(if(focused)"Full range" else "Focus scale",color=Trace)
-                                }
-                            }
+                if (error != null || saved != null)
+                    Text(
+                        error ?: "Saved to Downloads / KM003C",
+                        color = if (error != null) Cursor else Trace,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
+                    )
+                val cols = if (wide) 6 else 3
+                tileOrder.chunked(cols).forEachIndexed { index, group ->
+                    if (index > 0) Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        group.forEach { m ->
+                            Tile(
+                                m,
+                                point,
+                                mask.shows(m),
+                                compact,
+                                { switch(m, false) },
+                                { switch(m, true) },
+                            )
                         }
                     }
                 }
-                Text("Drag to inspect. Pinch to zoom or slide two fingers to pan.",fontSize=13.sp,
-                    lineHeight=18.sp,color=colors.onSurfaceVariant,modifier=Modifier.padding(horizontal=4.dp))
-                Text("Measurements at "+point.ms+" ms",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=4.dp))
-                Metric.entries.chunked(2).forEach { pair->
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        for(m in pair){
-                            val active=metric==m
-                            Surface(onClick={metric=m},modifier=Modifier.weight(1f).semantics{this.selected=active},
-                                color=if(active)colors.primaryContainer else colors.surface,contentColor=colors.onSurface,
-                                shape=RoundedCornerShape(16.dp),border=if(active)BorderStroke(1.5.dp,colors.primary)else null){
-                                Column(Modifier.padding(horizontal=14.dp,vertical=10.dp)){
-                                    Row(verticalAlignment=Alignment.CenterVertically) {
-                                        Text(m.title,fontSize=13.sp,color=if(active)colors.primary else colors.onSurfaceVariant,
-                                            modifier=Modifier.weight(1f))
-                                        if(active)Canvas(Modifier.size(7.dp)){drawCircle(if(colors.surface==Color.White)Color(0xff00695f) else Trace)}
+                if (!compact)
+                    Row(
+                        Modifier.fillMaxWidth().height(54.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = controls,
+                    )
+                else Spacer(Modifier.height(5.dp))
+                Plot(
+                    data,
+                    window,
+                    selected,
+                    mask,
+                    bands,
+                    fullRange,
+                    Modifier.weight(1f).fillMaxWidth(),
+                    { selected = it },
+                    ::change,
+                )
+                Timeline(data, fullBands, mask, window, selected, ::change) { selected = it }
+                Row(
+                    Modifier.height(if (compact) 37.dp else 48.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val clipped = bands.clipped
+                    val off =
+                        if (fullRange) "All readings shown"
+                        else if (clipped > 0) clipped.toString() + " off scale" else ""
+                    Text(
+                        point.ms.toString() + " ms",
+                        fontSize = 12.sp,
+                        color = Pale,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (off.isNotEmpty()) {
+                        Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
+                        TextButton(
+                            onClick = { fullRange = !fullRange },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                if (fullRange) "Focus scale" else "Full range",
+                                color = Trace,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    } else Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
+                }
+                if (!compact && height >= 658.dp) {
+                    Text(
+                        "Tap a tile to toggle its trace. Hold to isolate or restore.",
+                        color = Pale,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Drag to inspect. Pinch to zoom. Slide two fingers to pan.",
+                        color = Pale,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private class PlotArea(val axes: List<TraceAxis>, width: Float, height: Float, val d: Float) {
+    val split = (axes.size + 1) / 2
+    val paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (if (width / d < 500) 10f else 11f) * d }
+    val top = 24 * d
+    val bottom = max(top + 1, height - 28 * d)
+    val gap = (if (width / d < 500) 5 else 10) * d
+    val widths =
+        axes.map { a ->
+            max(
+                paint.measureText(a.metric.unit) + 3 * d,
+                a.labels.maxOf { paint.measureText(it) } + d,
+            )
+        }
+    val squeeze =
+        min(1f, (width * .48f - gap * (axes.size + 1) - 4 * d) / widths.sum()).coerceAtLeast(.25f)
+    val left = 2 * d + widths.take(split).sum() * squeeze + gap * split
+    val right =
+        max(
+            left + 1,
+            width - 2 * d - widths.drop(split).sum() * squeeze - gap * (axes.size - split),
+        )
+    val span = right - left
+
+    fun fraction(x: Float) = ((x - left) / span).coerceIn(0f, 1f)
+
+    fun x(f: Float) = left + span * f
+
+    fun y(f: Float) = top + (bottom - top) * f
+}
+
+private fun DrawScope.drawGrid(area: PlotArea, window: Viewport, single: Boolean) {
+    val native = drawContext.canvas.nativeCanvas
+    val p = area.paint
+    val d = area.d
+    val divisions = area.axes.first().divisions
+    val dashed = PathEffect.dashPathEffect(floatArrayOf(3 * d, 3 * d))
+    drawRect(Panel, Offset(area.left, area.top), Size(area.span, area.bottom - area.top))
+    for (i in 0..divisions) {
+        val y = area.y(i.toFloat() / divisions)
+        drawLine(Mesh, Offset(area.left, y), Offset(area.right, y), .7f * d, pathEffect = dashed)
+    }
+    fun label(text: String, x: Float, y: Float, limit: Float, color: Color, align: Paint.Align) {
+        p.textAlign = align
+        p.color = color.toArgb()
+        p.textScaleX = 1f
+        p.textScaleX = min(1f, limit / p.measureText(text).coerceAtLeast(1f))
+        native.drawText(text, x, y - (p.ascent() + p.descent()) / 2, p)
+    }
+    var pos = 2 * d
+    area.axes.forEachIndexed { k, a ->
+        val width = area.widths[k] * area.squeeze
+        if (k == area.split) pos = area.right + area.gap
+        val left = k < area.split
+        val x = if (left) pos + width else pos
+        val align = if (left) Paint.Align.RIGHT else Paint.Align.LEFT
+        p.isFakeBoldText = true
+        label(a.metric.unit, x, area.top - 15 * d, width, a.metric.tint, align)
+        p.isFakeBoldText = false
+        a.labels.forEachIndexed { i, value ->
+            label(value, x, area.y(i.toFloat() / divisions), width, a.metric.tint, align)
+        }
+        pos += width + area.gap
+    }
+    val steps =
+        if (single) 0
+        else
+            min(
+                min(9, max(1, (area.span / (72 * d)).toInt())),
+                window.width.toInt().coerceAtLeast(1),
+            )
+    for (i in 0..steps) {
+        val f = if (steps == 0) .5f else i.toFloat() / steps
+        val x = area.x(f)
+        drawLine(Mesh, Offset(x, area.top), Offset(x, area.bottom), .7f * d, pathEffect = dashed)
+        val time =
+            elapsed(
+                if (single) window.start.toLong() else window.time(f).roundToLong(),
+                window.width < 30000,
+            )
+        val limit = min(79 * d, area.span / max(1, steps) - d)
+        val center = x.coerceIn(limit / 2, size.width - limit / 2)
+        label(time, center, area.bottom + 17 * d, limit, Pale, Paint.Align.CENTER)
+    }
+    p.textScaleX = 1f
+    drawRect(
+        Mesh,
+        Offset(area.left, area.top),
+        Size(area.span, area.bottom - area.top),
+        style = Stroke(.8f * d),
+    )
+}
+
+private class Line(val path: Path, val marks: Path, val color: Color)
+
+private fun buildLines(
+    data: GraphData,
+    window: Viewport,
+    axes: List<TraceAxis>,
+    r: Rect,
+    d: Float,
+): List<Line> {
+    val visible = data.visible(window)
+    return axes.map { a ->
+        val col = a.metric.column
+        val path = Path()
+        val marks = Path()
+        var lastX = -100f
+        var lastSide = 0
+        data.traceIndices(visible, window, col, r.width) { i ->
+            val row = data.rows[i]
+            val x = r.left + (if (data.rows.size == 1) .5f else window.fraction(row.ms)) * r.width
+            val y = r.top + a.y(row.values[col]) * r.height
+            if (i == visible.first) path.moveTo(x, y) else path.lineTo(x, y)
+            val side = a.side(row.values[col])
+            if (side != 0 && (side != lastSide || x - lastX >= 7 * d)) {
+                marks.moveTo(x - 3 * d, y + 2 * d * side)
+                marks.lineTo(x + 3 * d, y + 2 * d * side)
+                marks.lineTo(x, y + 8 * d * side)
+                marks.close()
+                lastSide = side
+                lastX = x
+            }
+        }
+        Line(path, marks, a.metric.tint)
+    }
+}
+
+@Composable
+private fun Plot(
+    data: GraphData,
+    window: Viewport,
+    selected: Int,
+    mask: Int,
+    bands: Bands,
+    full: Boolean,
+    modifier: Modifier,
+    select: (Int) -> Unit,
+    change: (Viewport) -> Unit,
+) {
+    BoxWithConstraints(modifier.semantics { contentDescription = "Measurement plot" }) {
+        val d = LocalDensity.current.density
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val area =
+            remember(bands, full, width, height, d) {
+                val n = ((height / d - 52) / 40).toInt().coerceIn(3, 12)
+                PlotArea(bands.items.map { it.axis(mask, full, n) }, width, height, d)
+            }
+        val bg =
+            remember(data, area, window) {
+                val lines =
+                    buildLines(
+                        data,
+                        window,
+                        area.axes,
+                        Rect(area.left, area.top, area.right, area.bottom),
+                        d,
+                    )
+                Modifier.drawWithCache {
+                    val stroke =
+                        Stroke(
+                            (if (lines.size == 1) 1.65f else 1.18f) * d,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        )
+                    onDrawBehind {
+                        drawGrid(area, window, data.rows.size == 1)
+                        lines.forEach { drawPath(it.path, it.color, style = stroke) }
+                        lines.forEach { drawPath(it.marks, Cursor) }
+                    }
+                }
+            }
+        val latestArea by rememberUpdatedState(area)
+        val latestWindow by rememberUpdatedState(window)
+        val latestSelected by rememberUpdatedState(selected)
+        val gestures =
+            Modifier.pointerInput(data) {
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    first.consume()
+                    val original = latestSelected
+                    var working = latestWindow
+                    fun pick(x: Float) {
+                        select(
+                            data
+                                .nearest(working.time(latestArea.fraction(x)))
+                                .coerceIn(data.visible(working))
+                        )
+                    }
+                    pick(first.position.x)
+                    var multi = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2) {
+                            if (!multi) select(original)
+                            multi = true
+                            val from = event.calculateCentroid(useCurrent = false)
+                            val to = event.calculateCentroid(useCurrent = true)
+                            if (from.isSpecified && to.isSpecified) {
+                                working =
+                                    data.transform(
+                                        working,
+                                        event.calculateZoom(),
+                                        latestArea.fraction(from.x),
+                                        latestArea.fraction(to.x),
+                                    )
+                                change(working)
+                            }
+                        } else if (!multi && fingers == 1)
+                            pick(event.changes.first { it.pressed }.position.x)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+        Canvas(Modifier.fillMaxSize().then(gestures).then(bg)) {
+            val row = data.rows[selected]
+            val x =
+                area.x(if (data.rows.size == 1) .5f else window.fraction(row.ms).coerceIn(0f, 1f))
+            drawLine(
+                PaleText.copy(alpha = .85f),
+                Offset(x, area.top),
+                Offset(x, area.bottom),
+                1.dp.toPx(),
+            )
+            area.axes.forEach { a ->
+                val p = Offset(x, area.y(a.y(row.values[a.metric.column])))
+                drawCircle(Night, 5 * d, p)
+                drawCircle(a.metric.tint, 3.3f * d, p)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Timeline(
+    data: GraphData,
+    all: Bands,
+    mask: Int,
+    window: Viewport,
+    selected: Int,
+    change: (Viewport) -> Unit,
+    select: (Int) -> Unit,
+) {
+    val current by rememberUpdatedState(window)
+    val latest by rememberUpdatedState(change)
+    val overview =
+        remember(data, mask) {
+            val axes =
+                all.items.filter { mask.shows(it.metric) }.map { it.axis(ALL_TRACES, true, 8) }
+            Modifier.drawWithCache {
+                val lines =
+                    buildLines(
+                        data,
+                        data.full,
+                        axes,
+                        Rect(0f, 4.dp.toPx(), size.width, size.height - 4.dp.toPx()),
+                        density,
+                    )
+                val stroke = Stroke(.85.dp.toPx(), join = StrokeJoin.Round)
+                onDrawBehind {
+                    drawRect(Panel)
+                    lines.forEach { drawPath(it.path, it.color.copy(alpha = .83f), style = stroke) }
+                }
+            }
+        }
+    val touch =
+        Modifier.pointerInput(data) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                val w = current
+                val px = size.width.toDouble()
+                val x0 = (down.position.x / px).coerceIn(0.0, 1.0)
+                val a = (w.start - data.full.start) / data.full.width
+                val b = a + w.width / data.full.width
+                val handle = min(14.dp.toPx() / px, (b - a) * .23)
+                val minWidth = data.minSpan / data.full.width
+                val mode =
+                    when {
+                        w == data.full -> 0
+                        abs(x0 - a) <= handle && (b - a) * px > 36.dp.toPx() -> 1
+                        abs(x0 - b) <= handle && (b - a) * px > 36.dp.toPx() -> 2
+                        x0 in (a - .012)..(b + .012) -> 3
+                        else -> 0
+                    }
+                var dragged = false
+                do {
+                    val event = awaitPointerEvent()
+                    val finger = event.changes.firstOrNull { it.id == down.id }
+                    if (finger != null) {
+                        val x = (finger.position.x / px).coerceIn(0.0, 1.0)
+                        if (abs(x - x0) * px > 4.dp.toPx()) dragged = true
+                        if (dragged) {
+                            val next =
+                                when (mode) {
+                                    1 -> data.section(min(x, b - minWidth), b)
+                                    2 -> data.section(a, max(x, a + minWidth))
+                                    3 -> {
+                                        val start =
+                                            (a + x - x0).coerceIn(0.0, max(0.0, 1 - (b - a)))
+                                        data.section(start, start + (b - a))
                                     }
-                                    Text(point.raw[m.column]+" "+m.unit,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                                    else -> data.section(x0, x)
                                 }
-                            }
+                            latest(next)
                         }
                     }
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                if (!dragged) {
+                    val index = data.nearest(data.full.start + x0 * data.full.width)
+                    latest(data.centered(index, w))
+                    select(index)
                 }
-                Text("Tap any measurement to plot it. Values come from the selected CSV row.",
-                    color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=4.dp))
             }
         }
-    }
-}
-
-private fun axis(v:Double):String {
-    if(v==0.0)return "0"
-    if(abs(v)<.000001 || abs(v)>=100000)return String.format(Locale.US,"%.5g",v).replace("e+","e")
-    return String.format(Locale.US,"%.9f",v).trimEnd('0').trimEnd('.')
-}
-
-// Only rebuild the trace when the time window, metric, or canvas size changes.
-// The cursor overlay can move independently across all 65,535 source samples.
-@Composable
-private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestures:Modifier,focus:GraphScale?){
-    val column=metric.column
-    val visible=remember(data,window){data.visible(window)}
-    val bounds=remember(data,column,window,focus){
-        val lo=focus?.low ?: visible.minOf{data.rows[it].values[column]}
-        val hi=focus?.high ?: visible.maxOf{data.rows[it].values[column]}
-        val pad=if(lo==hi)max(.001,abs(lo)*.05) else (hi-lo)*.075
-        (lo-pad) to (hi+pad)
-    }
-    fun normalized(i:Int)=((bounds.second-data.rows[i].values[column])/(bounds.second-bounds.first)).toFloat()
-    val fraction=if(data.rows.size==1).5f else window.fraction(data.rows[selected].ms)
-    val y=normalized(selected)
-    val trace=remember(data,column,window,focus){
-        Modifier.drawWithCache {
-            val left=56.dp.toPx()
-            val w=(size.width-left-12.dp.toPx()).coerceAtLeast(1f)
-            val top=18.dp.toPx()
-            val h=size.height-top-32.dp.toPx()
-            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Pale.toArgb();textSize=11.dp.toPx()}
-            val path=Path()
-            val marks=Path()
-            var markAt=-100f
-            var markDirection=0
-            // Preserve vertical spikes even where many samples map to one pixel.
-            var bucket=-1
-            var lower=0f
-            var upper=0f
-            var lastY=0f
-            var lastX=0f
-            fun finishBucket(){
-                if(lower<upper){path.lineTo(lastX,lower);path.lineTo(lastX,upper);path.lineTo(lastX,lastY)}
-            }
-            for(i in visible){
-                val x=left+if(data.rows.size==1)w/2 else window.fraction(data.rows[i].ms)*w
-                val ratio=normalized(i)
-                val dy=top+h*ratio.coerceIn(0f,1f)
-                if(ratio<0f || ratio>1f){
-                    val sign=if(ratio>1f)1 else -1
-                    if(sign!=markDirection || x-markAt>=8.dp.toPx()){
-                        val d=4.dp.toPx()
-                        marks.moveTo(x-d,dy+sign*d)
-                        marks.lineTo(x+d,dy+sign*d)
-                        marks.lineTo(x,dy+sign*3*d)
-                        marks.close()
-                        markAt=x;markDirection=sign
-                    }
-                }
-                if(x.toInt()!=bucket){
-                    if(bucket<0)path.moveTo(x,dy) else {finishBucket();path.lineTo(x,dy)}
-                    bucket=x.toInt()
-                    lower=dy;upper=dy
-                }else {lower=min(lower,dy);upper=max(upper,dy)}
-                lastY=dy;lastX=x
-            }
-            finishBucket()
-            val area=Path().apply{
-                addPath(path)
-                lineTo(lastX,top+h)
-                lineTo(left+window.fraction(data.rows[visible.first].ms)*w,top+h)
-                close()
-            }
-            val shade=Brush.verticalGradient(listOf(Trace.copy(alpha=.23f),Trace.copy(alpha=0f)),top,top+h)
-            // Give the grid simple increments while retaining full CSV precision in the cards.
-            val span=bounds.second-bounds.first
-            val decade=10.0.pow(floor(log10(span/4)))
-            val step=listOf(1.0,1.5,2.0,2.5,3.0,4.0,5.0,6.0,8.0,10.0)
-                .minBy{abs(4.0-span/(it*decade))}*decade
-            val first=ceil(bounds.first/step)
-            val ticks=(0..6).map{(first+it)*step}.filter{it<=bounds.second}.map{
-                (top+h*((bounds.second-it)/span).toFloat()) to axis(it)
-            }
-            val times=(0..2).map{elapsed((window.start+window.width*it/2).roundToLong(),window.width<30000)}
-            onDrawBehind {
-                val canvas=drawContext.canvas.nativeCanvas
-                for((dy,label) in ticks){
-                    drawLine(Pale.copy(alpha=.18f),Offset(left,dy),Offset(left+w,dy),1.dp.toPx())
-                    paint.textAlign=Paint.Align.RIGHT
-                    paint.textScaleX=1f
-                    paint.textScaleX=min(1f,(left-6.dp.toPx())/paint.measureText(label))
-                    canvas.drawText(label,left-6.dp.toPx(),dy+4.dp.toPx(),paint)
-                }
-                paint.textScaleX=1f
-                for(i in 0..2){
-                    if(data.rows.size==1 && i!=1)continue
-                    if(i==1 && data.rows.size>1 && (window.width<=1.0 || times.maxOf{paint.measureText(it)}*3.2>w))continue
-                    val dx=left+w*i/2
-                    drawLine(Pale.copy(alpha=.14f),Offset(dx,top),Offset(dx,top+h),1.dp.toPx())
-                    paint.textAlign=when(i){0->Paint.Align.LEFT;1->Paint.Align.CENTER;else->Paint.Align.RIGHT}
-                    canvas.drawText(if(data.rows.size==1) elapsed(data.rows.first().ms) else times[i],dx,top+h+19.dp.toPx(),paint)
-                }
-                if(visible.first!=visible.last)drawPath(area,shade)
-                drawPath(path,Trace,style=Stroke(1.8.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
-                drawPath(marks,Cursor)
-            }
-        }
-    }
-    Canvas(Modifier.fillMaxWidth().height(222.dp).then(gestures).then(trace)){
-        val x=56.dp.toPx()+fraction*(size.width-68.dp.toPx())
-        val top=18.dp.toPx()
-        val bottom=size.height-32.dp.toPx()
-        val pos=Offset(x,top+(bottom-top)*y.coerceIn(0f,1f))
-        drawLine(Cursor,Offset(x,top-5.dp.toPx()),Offset(x,bottom),1.3.dp.toPx())
-        drawCircle(Cursor.copy(alpha=.22f),11.dp.toPx(),pos)
-        drawCircle(Sea,7.dp.toPx(),pos)
-        drawCircle(Cursor,4.8.dp.toPx(),pos)
+    Canvas(
+        Modifier.fillMaxWidth()
+            .height(49.dp)
+            .semantics { contentDescription = "Recording timeline" }
+            .clip(RoundedCornerShape(6.dp))
+            .then(touch)
+            .then(overview)
+    ) {
+        val left = ((window.start - data.full.start) / data.full.width).toFloat() * size.width
+        val right = left + (window.width / data.full.width).toFloat() * size.width
+        val x =
+            if (data.rows.size == 1) center.x
+            else data.full.fraction(data.rows[selected].ms) * size.width
+        drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+        if (window.width < data.full.width) {
+            drawRect(Night.copy(alpha = .76f), size = Size(left, size.height))
+            drawRect(
+                Night.copy(alpha = .76f),
+                Offset(right, 0f),
+                Size(max(0f, size.width - right), size.height),
+            )
+            drawRect(
+                Color(0xffabd5ff),
+                Offset(left, 0f),
+                Size(right - left, size.height),
+                style = Stroke(1.6.dp.toPx()),
+            )
+            for (edge in listOf(left, right)) drawLine(
+                PaleText,
+                Offset(edge, size.height * .28f),
+                Offset(edge, size.height * .72f),
+                4.dp.toPx(),
+                StrokeCap.Round,
+            )
+        } else drawRect(Mesh, style = Stroke(2.dp.toPx()))
     }
 }
