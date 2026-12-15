@@ -39,8 +39,11 @@
 }
 - (BOOL)stage:(NSString *)stage done:(int)count total:(int)total {
     NSDictionary *prev=self.progress;
-    NSNumber *start=[prev[@"stage"] isEqual:stage]?prev[@"start"]:@(NSProcessInfo.processInfo.systemUptime);
-    self.progress=@{@"stage":stage,@"done":@(count),@"total":@(total),@"start":start};
+    NSNumber *now=@(NSProcessInfo.processInfo.systemUptime);
+    BOOL same=[prev[@"stage"] isEqual:stage] && [prev[@"total"] intValue]==total && count>=[prev[@"done"] intValue];
+    NSNumber *start=same?prev[@"start"]:now;
+    NSNumber *last=same && count==[prev[@"done"] intValue]?prev[@"last"]:now;
+    self.progress=@{@"stage":stage,@"done":@(count),@"total":@(total),@"start":start,@"last":last};
     return !self.cancelled;
 }
 - (NSDictionary *)runHelper:(NSArray *)args {
@@ -73,7 +76,7 @@
             char line[128]; int done,total;
             while(fgets(line,sizeof line,stream)) @autoreleasepool {
                 if(sscanf(line,"KMUSB %d %d",&done,&total)==2 && total>0 && done>=0 && done<=total)
-                    [self stage:@"Downloading over USB" done:done total:total];
+                    [self stage:done==total?@"Checking readings":@"Downloading over USB" done:done total:total];
             }
             fclose(stream);
         } else {

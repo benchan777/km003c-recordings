@@ -20,5 +20,5 @@ cp "$src/Native.js" "$src/AppIcon.icns" "$res/"
 for lic in LICENSE-MIT LICENSE-APACHE; do cp "$lic" "$res/km003c-rs-$lic"; done
 for exe in "$bin/offline-log" "$app"; do codesign --force --sign - "$exe"; done
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.7.0.zip"
+ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.7.1.zip"
 echo "$dest"

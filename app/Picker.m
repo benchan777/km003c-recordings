@@ -117,6 +117,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 
 #import "GraphView.h"
 #import "Worker.h"
+#import "Progress.h"
 
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
 @property(nonatomic,strong) NSDictionary *device,*data,*info;
@@ -126,7 +127,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 @property(nonatomic,strong) KMJob *job;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSWindow *progressSheet;
-@property(nonatomic,strong) NSProgressIndicator *bar;
+@property(nonatomic,strong) NSProgressIndicator *bar,*activity;
 @property(nonatomic,strong) NSTextField *phase,*percent,*countText,*timing;
 @property(nonatomic,strong) NSButton *cancelButton,*confirmButton,*refreshButton,*openButton;
 @property(nonatomic,strong) NSWindow *window, *sheet;
@@ -155,9 +156,21 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     NSString *stage=p[@"stage"]?:@"Preparing export";
     int done=[p[@"done"] intValue],total=[p[@"total"] intValue];
     BOOL usb=[stage isEqual:@"Downloading over USB"];
-    BOOL measured=total>0 && (usb || [stage isEqual:@"Converting to CSV"] || [stage isEqual:@"Checking readings"]);
+    BOOL measured=total>0 && (usb || [stage isEqual:@"Converting to CSV"]);
+    double now=NSProcessInfo.processInfo.systemUptime;
+    KMUSBTiming timing={0};
+    if(usb && !question && !cancelling)
+        timing=kmUSBTiming(done,total,[p[@"start"] doubleValue],[p[@"last"] doubleValue],now);
+    if(timing.waiting)stage=done?@"Waiting for more USB data":@"Waiting for the first readings";
     self.phase.stringValue=cancelling?@"Cancelling…":question?@"Recording changed":stage;
     self.percent.stringValue=measured && !cancelling?[NSString stringWithFormat:@"%d%%",done*100/total]:@"";
+    // Keep a separate activity signal so the bar can stay at the real count.
+    BOOL showActivity=(usb || cancelling) && !question;
+    if(self.activity.hidden==showActivity) {
+        self.activity.hidden=!showActivity;
+        if(showActivity)[self.activity startAnimation:nil];
+        else [self.activity stopAnimation:nil];
+    }
     BOOL animate=!measured && !question;
     if(self.bar.indeterminate!=animate) {
         [self.bar stopAnimation:nil];
@@ -166,20 +179,25 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     }
     if(measured) self.bar.doubleValue=(double)done/total;
     self.bar.hidden=question!=nil;
-    double now=NSProcessInfo.processInfo.systemUptime;
     int elapsed=(int)(now-job.started);
     NSString *time=[NSString stringWithFormat:@"%d:%02d elapsed",elapsed/60,elapsed%60];
-    double seconds=now-[p[@"start"] doubleValue];
-    if(usb && seconds>=2 && done>=total*0.03 && done<total){
-        int remaining=(int)ceil(seconds*(total-done)/done);
-        time=[time stringByAppendingFormat:@"    ·    About %d:%02d left on USB",remaining/60,remaining%60];
+    if(timing.waiting){
+        time=[time stringByAppendingFormat:done?@"    ·    Last data %d s ago":@"    ·    Waiting for %d s",timing.idleSeconds];
+    }else if(timing.estimateSeconds){
+        int eta=timing.estimateSeconds;
+        time=[time stringByAppendingFormat:@"    ·    About %d:%02d left on USB",eta/60,eta%60];
     }
     self.timing.stringValue=question?@"":time;
-    self.countText.stringValue=question?:
-        (measured?[NSString stringWithFormat:@"%@ of %@ readings",
+    NSString *detail=job.committing?@"Writing the completed recording.":@"Keep the meter connected.";
+    if(measured){
+        detail=[NSString stringWithFormat:@"%@ of %@ readings",
             [NSNumberFormatter localizedStringFromNumber:@(done) numberStyle:NSNumberFormatterDecimalStyle],
-            [NSNumberFormatter localizedStringFromNumber:@(total) numberStyle:NSNumberFormatterDecimalStyle]]:
-         job.committing?@"Writing the completed recording.":@"Keep the meter connected.");
+            [NSNumberFormatter localizedStringFromNumber:@(total) numberStyle:NSNumberFormatterDecimalStyle]];
+        if(usb && done<total)
+            detail=[detail stringByAppendingFormat:@"    ·    %@ remaining",
+                [NSNumberFormatter localizedStringFromNumber:@(total-done) numberStyle:NSNumberFormatterDecimalStyle]];
+    }
+    self.countText.stringValue=question?:detail;
 }
 - (void)cancelExport:(id)sender { [self.job cancel]; [self refreshProgress]; }
 - (void)confirmExport:(id)sender { [self.job accept]; [self refreshProgress]; }
@@ -197,7 +215,14 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     self.phase=text(@"",15,NSFontWeightSemibold,ink());
     self.percent=text(@"",15,NSFontWeightSemibold,accent());
     self.percent.alignment=NSTextAlignmentRight;
-    place(root,self.phase,24,73,-94,22);
+    place(root,self.phase,24,73,-116,22);
+    self.activity=[[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+    self.activity.style=NSProgressIndicatorStyleSpinning;
+    self.activity.controlSize=NSControlSizeSmall;
+    self.activity.indeterminate=YES;
+    self.activity.hidden=YES;
+    self.activity.accessibilityLabel=@"USB transfer in progress";
+    place(root,self.activity,-84,76,16,16);
     place(root,self.percent,-24,73,66,22);
     self.bar=[[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
     self.bar.style=NSProgressIndicatorStyleBar;
@@ -217,6 +242,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     [self.window beginSheet:panel completionHandler:nil];
     self.timer=[NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer){[self refreshProgress];}];
     [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
+    [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSModalPanelRunLoopMode];
 }
 - (void)run:(NSDictionary *)request destination:(NSURL *)file {
     if(self.job)return;
@@ -240,6 +266,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
                 if(file) {
                     [self.timer invalidate];self.timer=nil;
                     [self.bar stopAnimation:nil];
+                    [self.activity stopAnimation:nil];self.activity=nil;
                     [self.window endSheet:self.progressSheet];self.progressSheet=nil;
                     self.bar=nil;self.countText=nil;self.phase=nil;self.timing=nil;self.percent=nil;
                     self.cancelButton=nil;self.confirmButton=nil;

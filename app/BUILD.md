@@ -1,4 +1,4 @@
-# Rebuilding v1.7.0
+# Rebuilding v1.7.1
 
 The sibling km003c-rust directory contains the reconstructed v0.4.0 helper
 with the CSV, interval and progress changes applied. Its original handoff notes and patch describe
@@ -12,6 +12,8 @@ commands from the app directory. Node.js is only needed for the smoke test.
     node navigation.cjs
     cc GraphTest.c -o /tmp/km003c-graph-test
     /tmp/km003c-graph-test ../android/app/src/test/resources/mac.csv
+    cc ProgressTest.c -o /tmp/km003c-progress-test
+    /tmp/km003c-progress-test
     bash build-mac.sh
 
 The script creates a new folder with the ad hoc signed Universal app.

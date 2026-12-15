@@ -172,3 +172,12 @@ Navigation stays in one window. Exports run in the background with reading count
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.7.0.zip`
 - SHA-256 `b54bdce473fbbe45fb0695f90794f512a5f628ade2969da59ee531ef827adda4`
+
+## Mac 1.7.1 · Clearer progress during USB pauses
+
+The progress bar updates in smaller steps. When the meter pauses, the export window shows how long it has been waiting for data.
+
+- Build 15 · `mac-v1.7.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.7.1.zip`
+- SHA-256 `b5638dee39b1e36be37075c4b9d60e5e12faf3121e4905d8ee43bd3ac72b0e99`
