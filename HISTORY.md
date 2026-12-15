@@ -379,3 +379,12 @@ Read elapsed time in hours, minutes and seconds. The timeline shows the total du
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.8.0.apk`
 - SHA-256 `57b85ca8a314724cf59b389b9d470ff3b0d4f54d283768774ae501dbebdb6178`
+
+## Mac 1.13.1 · Visible time range
+
+Start, End and Width update as you zoom or pan. Graph times are rounded to whole seconds. CSV timestamps keep their original precision.
+
+- Build 30 · `mac-v1.13.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.13.1.zip`
+- SHA-256 `373357d3e3670446f1496dc5f4f54d62efc1a27062b92e5bc272894f8f5b94a9`

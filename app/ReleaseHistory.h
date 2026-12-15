@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.13.1", @30, @"Visible time range",
+          @"Start, End and Width update as you zoom or pan. Graph times are rounded to whole seconds. CSV timestamps keep their original precision."],
         @[@"1.13.0", @29, @"Graph time and visible span",
           @"Read elapsed time in hours, minutes and seconds in the graph and hover panel. The total duration changes to the visible span as you zoom or select a range."],
         @[@"1.12.5", @28, @"Simpler graph controls",

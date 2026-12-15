@@ -17,6 +17,9 @@ static void exercise(KMGraph *g) {
         if(i%3==0)kmZoom(g,exp(anchor*3-1.4),anchor);
         else if(i%3==1)kmMove(g,g->start+g->span*(anchor-.5)*3);
         else kmStep(g,(i%2?1:-1));
+        KMVisibleTimes times=kmVisibleTimes(g);
+        assert(times.start>=kmSeconds(g->rows[0].ms) && times.end<=kmSeconds(g->rows[g->count-1].ms));
+        assert(times.end-times.start==times.width);
         assert(g->span>=g->minSpan && g->span<=kmFull(g));
         assert(g->selected>=0 && g->selected<g->count);
         int l=kmAt(g,0),r=kmAt(g,1);
@@ -28,17 +31,24 @@ static void exercise(KMGraph *g) {
 int main(int argc,char **argv) {
     assert(argc==2 || argc==3);
     const int64_t times[]={0,1,7500,59999,60000,274000,4131025,90000000};
-    const char *labels[]={"0s","0.001s","7.5s","59.999s","1m 0s","4m 34s","1h 8m 51.025s","25h 0m 0s"};
+    const char *labels[]={"0s","0s","8s","1m 0s","1m 0s","4m 34s","1h 8m 51s","25h 0m 0s"};
     char duration[48];
     for(int i=0;i<8;i++){
-        kmFormatDuration(times[i],duration);
+        kmFormatDuration(kmSeconds(times[i]),duration);
         assert(!strcmp(duration,labels[i]));
     }
     KMGraph uneven=load(HEADER LINE "3000\n" LINE "4000\n" LINE "5700\n" LINE "11001\n");
-    assert(kmSpanMillis(&uneven)==8001);
-    kmZoom(&uneven,2,.5);assert(kmSpanMillis(&uneven)==4001);
-    kmMove(&uneven,3000);assert(kmSpanMillis(&uneven)==4001);
-    kmReset(&uneven);assert(kmSpanMillis(&uneven)==8001);
+    KMVisibleTimes range=kmVisibleTimes(&uneven);
+    assert(range.start==3 && range.end==11 && range.width==8);
+    kmZoom(&uneven,2,.5);range=kmVisibleTimes(&uneven);
+    assert(range.start==5 && range.end==9 && range.width==4);
+    kmMove(&uneven,3000);range=kmVisibleTimes(&uneven);
+    assert(range.start==3 && range.end==7 && range.width==4);
+    uneven.start=4900;uneven.span=3500;range=kmVisibleTimes(&uneven);
+    assert(kmTickSeconds(range,0,2)==5 && kmTickSeconds(range,1,2)==7 && kmTickSeconds(range,2,2)==9);
+    kmMove(&uneven,7501);range=kmVisibleTimes(&uneven);
+    assert(range.start==7 && range.end==11 && range.width==4);
+    kmReset(&uneven);assert(kmVisibleTimes(&uneven).width==8);
     kmFree(&uneven);
     puts("Elapsed time and visible span passed for fractional seconds, gaps, zoom, pan and reset.");
     if(argc==3){
@@ -73,7 +83,7 @@ int main(int argc,char **argv) {
     kmMove(&g,0);assert(g.start==0);kmReset(&g);
     exercise(&g);kmFree(&g);
     g=load("\xef\xbb\xbf" HEADER "\"5.000\",1,5,5,0,0,0");
-    assert(g.count==1 && kmSpanMillis(&g)==0 && !strcmp(g.rows[0].raw[0],"5.000"));
+    assert(g.count==1 && kmVisibleTimes(&g).width==0 && !strcmp(g.rows[0].raw[0],"5.000"));
     exercise(&g);kmFree(&g);
     g=load(HEADER LINE "0\n" LINE "1\n" LINE "100\n" LINE "300\n" LINE "2000\n");
     assert(kmNearest(&g,199)==2 && kmNearest(&g,201)==3);

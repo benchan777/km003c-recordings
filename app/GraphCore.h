@@ -28,21 +28,27 @@ static void kmFree(KMGraph *g) {
 static double kmFull(const KMGraph *g) {
     return fmax(1,g->rows[g->count-1].ms-g->rows[0].ms);
 }
-// Use the plot edges, even when neither edge lands on a sample.
-// The artificial 1 ms plotting width of a single row has no elapsed time.
-static inline int64_t kmSpanMillis(const KMGraph *g) {
-    return g->count==1 ? 0 : llround(g->span);
+// Round only display values. A stable width keeps the labels consistent
+// during pans, even if the plot edges land between samples.
+typedef struct { int64_t start,end,width; } KMVisibleTimes;
+static inline int64_t kmSeconds(int64_t ms) {return (ms+500)/1000;}
+static inline KMVisibleTimes kmVisibleTimes(const KMGraph *g) {
+    int64_t first=kmSeconds(g->rows[0].ms),last=kmSeconds(g->rows[g->count-1].ms);
+    if(g->count==1 || g->span>=kmFull(g))return (KMVisibleTimes){first,last,last-first};
+    int64_t width=llround(g->span/1000);
+    if(width>last-first)width=last-first;
+    int64_t start=llround(g->start/1000);
+    if(start<first)start=first;
+    if(g->start+g->span>=g->rows[g->count-1].ms || start>last-width)start=last-width;
+    return (KMVisibleTimes){start,start+width,width};
 }
-static inline void kmFormatDuration(int64_t ms,char out[48]) {
-    long long s=ms/1000;
-    char fraction[8]="";
-    if(ms%1000) {
-        snprintf(fraction,sizeof fraction,".%03d",(int)(ms%1000));
-        for(int i=3;i>0 && fraction[i]=='0';--i)fraction[i]=0;
-    }
-    if(s>=3600)snprintf(out,48,"%lldh %lldm %lld%ss",s/3600,s/60%60,s%60,fraction);
-    else if(s>=60)snprintf(out,48,"%lldm %lld%ss",s/60,s%60,fraction);
-    else snprintf(out,48,"%lld%ss",s,fraction);
+static inline int64_t kmTickSeconds(KMVisibleTimes times,int index,int steps) {
+    return steps ? times.start+(times.width*index+steps/2)/steps : times.start;
+}
+static inline void kmFormatDuration(long long s,char out[48]) {
+    if(s>=3600)snprintf(out,48,"%lldh %lldm %llds",s/3600,s/60%60,s%60);
+    else if(s>=60)snprintf(out,48,"%lldm %llds",s/60,s%60);
+    else snprintf(out,48,"%llds",s);
 }
 static void kmReset(KMGraph *g) {
     g->start=g->rows[0].ms; g->span=kmFull(g);
