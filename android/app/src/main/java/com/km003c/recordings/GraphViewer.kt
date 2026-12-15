@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -204,7 +205,7 @@ fun GraphViewer(
     val zoomed = window.width < data.full.width
     val times = data.visibleTimes(window)
     val off = when {
-        fullRange -> "All readings shown"
+        fullRange -> ""
         bands.clipped > 0 -> "${bands.clipped} off scale"
         else -> ""
     }
@@ -230,47 +231,59 @@ fun GraphViewer(
                 maxLines = 1,
             )
         }
-        if (!compact && off.isNotEmpty()) {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
             TextButton(
-                onClick = { fullRange = !fullRange },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                onClick = { expanded = true },
+                modifier = Modifier.width(96.dp).semantics {
+                    contentDescription = "Y-axis menu"
+                    stateDescription = when { fullRange -> "Full range"; custom -> "Manual"; else -> "Automatic" }
+                },
+                contentPadding = PaddingValues(0.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(off, color = if (fullRange) Pale else Cursor, fontSize = 11.sp, lineHeight = 15.sp)
-                    Text(if (fullRange) (if (custom) "Restore" else "Focus scale") else "Full range", color = Trace, fontSize = 13.sp, lineHeight = 17.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(when { fullRange -> "Y-axis: Full"; custom -> "Y-axis •"; else -> "Y-axis" },
+                            color = Trace, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
+                        Icon(Icons.Default.ArrowDropDown, null, tint = Trace, modifier = Modifier.size(18.dp))
+                    }
+                    if (off.isNotEmpty() && !fullRange)
+                        Text(off, color = Cursor, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
                 }
             }
-        }
-        TextButton(
-            onClick = { editing = true },
-            modifier = Modifier.width(60.dp).semantics {
-                contentDescription = "Y-axis limits"
-                stateDescription = if (custom && !fullRange) "Manual" else "Automatic"
-            },
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            Text(if (custom && !fullRange) "Y-axis •" else "Y-axis", color = Trace, fontSize = 13.sp)
-        }
-        IconButton(
-            onClick = { zoom(.5f) },
-            enabled = zoomed,
-            modifier = Modifier.semantics { contentDescription = "Zoom out" },
-        ) {
-            Canvas(Modifier.size(24.dp)) {
-                drawLine(
-                    if (zoomed) Trace else Mesh,
-                    Offset(5.dp.toPx(), center.y),
-                    Offset(19.dp.toPx(), center.y),
-                    2.dp.toPx(),
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = Panel) {
+                DropdownMenuItem(
+                    text = { Text("Edit limits…", color = PaleText) },
+                    onClick = { expanded = false; editing = true },
+                )
+                DropdownMenuItem(
+                    text = { Text(when {
+                        !fullRange -> "Full range"
+                        custom -> "Restore limits"
+                        else -> "Focus scale"
+                    }, color = PaleText) },
+                    onClick = { expanded = false; fullRange = !fullRange },
                 )
             }
         }
-        IconButton(onClick = { zoom(2f) }, enabled = window.width > data.minSpan) {
-            Icon(
-                Icons.Default.Add,
-                "Zoom in",
-                tint = if (window.width > data.minSpan) Trace else Mesh,
-            )
+        Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { zoom(.5f) }, enabled = zoomed,
+                modifier = Modifier.semantics { contentDescription = "Zoom out" }) {
+                Canvas(Modifier.size(24.dp)) {
+                    drawLine(if (zoomed) Trace else Mesh, Offset(5.dp.toPx(), center.y),
+                        Offset(19.dp.toPx(), center.y), 2.dp.toPx())
+                }
+            }
+            Spacer(Modifier.size(1.dp, 20.dp).background(Mesh))
+            IconButton(onClick = { zoom(2f) }, enabled = window.width > data.minSpan) {
+                Icon(Icons.Default.Add, "Zoom in", tint = if (window.width > data.minSpan) Trace else Mesh)
+            }
+            Spacer(Modifier.size(1.dp, 20.dp).background(Mesh))
+            TextButton(onClick = { change(data.full) }, enabled = zoomed,
+                contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f), fontSize = 13.sp)
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -335,13 +348,6 @@ fun GraphViewer(
                                     maxLines = 1,
                                 )
                             }
-                        TextButton(
-                            onClick = { change(data.full) },
-                            enabled = zoomed,
-                            contentPadding = PaddingValues(horizontal = 7.dp),
-                        ) {
-                            Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f))
-                        }
                     }
                     if (error != null || saved != null || status != null)
                         Text(
@@ -448,19 +454,7 @@ fun GraphViewer(
                             }
                         }
                         if (compact) Spacer(Modifier.width(24.dp))
-                        if (compact && off.isNotEmpty()) {
-                            Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
-                            TextButton(
-                                onClick = { fullRange = !fullRange },
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) {
-                                Text(
-                                    if (fullRange) (if (custom) "Restore" else "Focus scale") else "Full range",
-                                    color = Trace,
-                                    fontSize = 13.sp,
-                                )
-                            }
-                        } else if (compact) Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
+                        if (compact) Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
                     }
                     if (!compact && height >= 658.dp) {
                         Text(

@@ -487,3 +487,12 @@ Opening the app or connecting a single KM003C loads its saved recordings. With m
 - Current Mac source
 - `KM003C-Offline-Recordings-Mac-v1.16.0.zip`
 - SHA-256 `6a50b1d3f27253834ac709e190859fe10298aa9876b3d69eca29b2a88b75cecd`
+
+## Android 1.11.0 · Compact graph controls
+
+Use the Y-axis menu for limits and scale options. Timeline zoom and Reset sit together.
+
+- Build 19 · `android-v1.11.0`
+- App source snapshot · later build support and unit tests
+- `KM003C-Android-1.11.0.apk`
+- SHA-256 `d65dbca64f833b85b114ffb9eb3af12f6d524846d3d3c08730b80d3ee47f0e30`

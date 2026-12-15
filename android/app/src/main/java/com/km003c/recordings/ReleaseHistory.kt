@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.11.0",
+            19,
+            "Compact graph controls",
+            "Use the Y-axis menu for limits and scale options. Timeline zoom and Reset sit together.",
+        ),
+        Release(
             "1.10.0",
             18,
             "Adjustable Y-axis limits",
