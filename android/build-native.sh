@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the NDK r27c directory}"
+: "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the NDK r30 directory}"
 case "$(uname -s)" in
   Darwin) host=darwin-x86_64 ;;
   Linux) host=linux-x86_64 ;;

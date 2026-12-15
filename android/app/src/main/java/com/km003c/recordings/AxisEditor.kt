@@ -26,7 +26,10 @@ internal fun AxisEditor(
     val valid = axes.all { draft.limits(it.metric)?.valid() != false }
     ModalBottomSheet(
         onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         containerColor = Color(0xff192330), contentColor = Color(0xffc6d1df),
         dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xff8898ab)) },
     ) {

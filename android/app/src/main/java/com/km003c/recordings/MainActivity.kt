@@ -405,7 +405,13 @@ internal fun RecordingActions(r: Recording, close: () -> Unit, view: () -> Unit,
     var format by androidx.compose.runtime.saveable.rememberSaveable(r.name) { mutableStateOf<Boolean?>(null) }
     val colors = MaterialTheme.colorScheme
     val valid = r.ms > 0 && r.count > 0
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp, 0.dp, 22.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(r.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)

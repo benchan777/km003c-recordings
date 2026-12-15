@@ -4,7 +4,7 @@ import androidx.compose.material3.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.io.File
 import java.util.Locale
 import kotlin.math.*
@@ -15,7 +15,7 @@ import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h892dp-xxhdpi")
+@Config(sdk = [34, 37], qualifiers = "w412dp-h892dp-xxhdpi")
 class ViewerTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
@@ -56,7 +56,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("A new look for Android").assertIsDisplayed()
+        rule.onNodeWithText("Android 17 support").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -227,7 +227,7 @@ class ViewerTest {
                     )
                     .also { v.draw(android.graphics.Canvas(it)) }
             }
-        File("build/graph-screens")
+        File("build/graph-screens/sdk-${android.os.Build.VERSION.SDK_INT}")
             .apply { mkdirs() }
             .resolve(tag + ".png")
             .outputStream()

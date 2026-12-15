@@ -47,8 +47,9 @@ fn output(log: OfflineLog, raw: bool) -> Vec<u8> {
 mod bridge {
     use super::*;
     use jni::{
-        JNIEnv,
+        EnvUnowned, jni_sig, jni_str,
         objects::{JObject, JString},
+        strings::JNIString,
         sys::{jboolean, jbyteArray, jint},
     };
     use km003c_lib::KM003C;
@@ -94,7 +95,7 @@ mod bridge {
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_km003c_recordings_Bridge_read(
-        mut env: JNIEnv,
+        mut unowned: EnvUnowned,
         _: JObject,
         fd: jint,
         selection: JString,
@@ -102,44 +103,57 @@ mod bridge {
         blocks: jboolean,
         monitor: JObject,
     ) -> jbyteArray {
-        let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Vec<u8>>{
-            if fd<0 {return Err("USB connection closed.".into())}
-            let key:String=env.get_string(&selection).map_err(|e|e.to_string())?.into();
-            // SAFETY: the Android caller scopes the connection to this call.
-            let owned=unsafe {BorrowedFd::borrow_raw(fd)}.try_clone_to_owned().map_err(|e|e.to_string())?;
-            let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e|e.to_string())?;
-            // This single-thread runtime polls the Android monitor on the calling
-            // JNI thread, including when the meter has not sent a packet yet.
-            rt.block_on(async {
-                let counts=std::cell::Cell::new((0usize,0usize));
-                let work=transfer(owned,key,raw!=0,blocks!=0,&counts);
-                tokio::pin!(work);
-                let mut timer=tokio::time::interval(Duration::from_millis(75));
-                timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                loop {
-                    tokio::select! {
-                        value=&mut work => return value,
-                        _=timer.tick() => {
-                            let (done,total)=counts.get();
-                            let keep=env.call_method(&monitor,"report","(II)Z",
-                                &[(done as jint).into(),(total as jint).into()])
-                                .and_then(|v|v.z()).map_err(|e|e.to_string())?;
-                            if !keep { return Err("Transfer cancelled.".into()) }
+        unowned
+            .with_env(|env| -> jni::errors::Result<jbyteArray> {
+                let result = (|| -> Result<Vec<u8>> {
+                    if fd < 0 {
+                        return Err("USB connection closed.".into());
+                    }
+                    let key: String = selection.to_string();
+                    // SAFETY: the Android caller scopes the connection to this call.
+                    let owned = unsafe { BorrowedFd::borrow_raw(fd) }
+                        .try_clone_to_owned()
+                        .map_err(|e| e.to_string())?;
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| e.to_string())?;
+                    // This single-thread runtime polls the Android monitor on the calling
+                    // JNI thread, including when the meter has not sent a packet yet.
+                    rt.block_on(async {
+                        let counts = std::cell::Cell::new((0usize, 0usize));
+                        let work = transfer(owned, key, raw, blocks, &counts);
+                        tokio::pin!(work);
+                        let mut timer = tokio::time::interval(Duration::from_millis(75));
+                        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                        loop {
+                            tokio::select! {
+                                value = &mut work => return value,
+                                _ = timer.tick() => {
+                                    let (done, total) = counts.get();
+                                    let keep = env.call_method(
+                                        &monitor, jni_str!("report"), jni_sig!("(II)Z"),
+                                        &[(done as jint).into(), (total as jint).into()],
+                                    ).and_then(|v| v.z()).map_err(|e| e.to_string())?;
+                                    if !keep {
+                                        return Err("Transfer cancelled.".into());
+                                    }
+                                }
+                            }
                         }
+                    })
+                })();
+                match result {
+                    Ok(data) => Ok(env.byte_array_from_slice(&data)?.into_raw()),
+                    Err(msg) => {
+                        if !env.exception_check() {
+                            env.throw_new(jni_str!("java/io/IOException"), JNIString::from(msg))?;
+                        }
+                        Ok(std::ptr::null_mut())
                     }
                 }
             })
-        })).unwrap_or_else(|_|Err("USB reader stopped. Reconnect the meter.".into()));
-        match result {
-            Ok(data) => env
-                .byte_array_from_slice(&data)
-                .map(|a| a.into_raw())
-                .unwrap_or(std::ptr::null_mut()),
-            Err(msg) => {
-                let _ = env.throw_new("java/io/IOException", msg);
-                std::ptr::null_mut()
-            }
-        }
+            .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
     }
 }
 
@@ -207,7 +221,10 @@ mod tests {
             raw["metadata"]["final_energy_uwh"],
             m.final_energy_raw_uwh()
         );
-        assert_eq!(raw["metadata"]["final_charge_uah"], m.final_charge_raw_uah());
+        assert_eq!(
+            raw["metadata"]["final_charge_uah"],
+            m.final_charge_raw_uah()
+        );
         assert_eq!(raw["samples"][0]["charge_uah"], 398440);
         let log = OfflineLog::decode_with_counters(m, &data, FinalCounters::Preserve).unwrap();
         assert_eq!(output(log.clone(), false), data);

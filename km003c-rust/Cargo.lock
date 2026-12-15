@@ -2506,7 +2506,8 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tracing",
- "uom",
+ "uom 0.36.0",
+ "uom 0.38.0",
  "usbpd",
  "zerocopy",
 ]
@@ -5757,6 +5758,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "uom"
+version = "0.38.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a739f83872836c82a4f2527d4e54b37007b3de68cafe7edde95fd695968bf4b9"
+dependencies = [
+ "num-bigint",
+ "num-complex",
+ "num-rational",
+ "num-traits",
+ "serde_core",
+ "typenum",
+]
+
+[[package]]
 name = "url"
 version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5779,7 +5794,7 @@ dependencies = [
  "heapless",
  "proc-bitfield",
  "thiserror 2.0.20",
- "uom",
+ "uom 0.36.0",
  "usbpd-traits",
 ]
 

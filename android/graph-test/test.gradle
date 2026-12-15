@@ -1,10 +1,10 @@
 // Applied only for a local opt-in UI test. The APK has no Robolectric dependency.
 android.testOptions.unitTests.includeAndroidResources=true
-android.sourceSets.test.java.srcDir('../graph-test')
+android.sourceSets.test.kotlin.srcDir('../graph-test')
 dependencies {
-    testImplementation 'org.robolectric:robolectric:4.14.1'
-    testImplementation 'androidx.compose.ui:ui-test-junit4:1.7.0'
-    debugImplementation 'androidx.compose.ui:ui-test-manifest:1.7.0'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
 android.testOptions.unitTests.all {
     systemProperty 'robolectric.dependency.repo.url','https://repo.maven.apache.org/maven2'

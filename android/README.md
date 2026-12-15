@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.0.0
+# KM003C Recordings for Android 2.1.0
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -62,9 +62,13 @@ the app until saving completes.
 
 ## Build
 
-From this android directory use JDK 17, Android SDK platform 35 and build
-tools 35.0.0, NDK r27c, and Rust 1.97.0. Set ANDROID_HOME and
-ANDROID_NDK_HOME. Gradle 8.11.1 is pinned by the wrapper.
+Use JDK 21, Android SDK platform 37.2, Build Tools 37.0.0, NDK r30
+(30.0.16248370) and Rust 1.100.1. Set ANDROID_HOME to the SDK directory
+and ANDROID_NDK_HOME to the installed NDK. The Gradle 9.9.4 wrapper
+verifies the distribution checksum. The app uses the Android Gradle
+plugin’s built-in Kotlin support and targets API 37 with Java 17 bytecode.
+
+From the android directory, run
 
     rustup target add aarch64-linux-android
     cargo test --locked --manifest-path native/Cargo.toml --lib
@@ -122,7 +126,7 @@ The viewer uses the file's timestamps, including custom intervals, as written.
 ### Optional touch test
 
 Run the following from the Android directory to exercise the Compose
-viewer with synthetic data under Robolectric. The first run downloads
+viewer with synthetic data under Robolectric on API 34 and API 37. The first run downloads
 Android test images. The test saves full and zoomed views in
 app/build/graph-screens.
 

@@ -247,7 +247,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 deferredCatalog = false
                 serial =
                     if (allowed)
-                        runCatching { next?.serialNumber?.trim()?.takeIf { it.isNotEmpty() } }
+                        runCatching { next.serialNumber?.trim()?.takeIf { it.isNotEmpty() } }
                             .getOrNull()
                     else null
                 granted = allowed
@@ -491,7 +491,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             }
             return Saved(name, uri, mime)
         } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure { e.addSuppressed(it) }
             throw e
         }
     }

@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.1.0",
+            21,
+            "Android 17 support",
+            "Updated Android, Compose, Material 3 and USB libraries. Android 11 and newer remain supported on ARM64 devices with USB host mode.",
+        ),
+        Release(
             "2.0.0",
             20,
             "A new look for Android",

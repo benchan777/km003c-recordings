@@ -1,28 +1,36 @@
 plugins {
-    id 'com.android.application' version '8.9.2'
-    id 'org.jetbrains.kotlin.android' version '2.1.20'
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
+    id 'com.android.application' version '9.5.3'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
 }
 android {
-    namespace 'com.km003c.recordings'
-    compileSdk 35
-    defaultConfig {
-        applicationId 'com.km003c.recordings'
-        minSdk 30
-        targetSdk 35
-        ndk { abiFilters "arm64-v8a" }
-        versionCode 20
-        versionName '2.0.0'
+    namespace = 'com.km003c.recordings'
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
     }
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = '17' }
-    buildFeatures { compose true; buildConfig true }
-    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro' } }
+    buildToolsVersion = '37.0.0'
+    ndkVersion = '30.0.16248370'
+    defaultConfig {
+        applicationId = 'com.km003c.recordings'
+        minSdk = 30
+        targetSdk = 37
+        ndk { abiFilters.add('arm64-v8a') }
+        versionCode = 21
+        versionName = '2.1.0'
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    buildFeatures { compose = true; buildConfig = true }
+    buildTypes { release { minifyEnabled = true; shrinkResources = true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro' } }
 }
 dependencies {
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.compose.material3:material3:1.3.2'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.core:core:1.19.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel:2.11.1'
     testImplementation 'junit:junit:4.13.2'
 }
 

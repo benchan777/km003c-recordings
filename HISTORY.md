@@ -523,3 +523,12 @@ The unified toolbar uses smaller symbols and tighter spacing. On macOS 26 and la
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.0.1.zip`
 - SHA-256 `8e08228b7f50d074aec4df6e90faf08c55e0ce61a221c14c4fea159c5d03bc41`
+
+## Android 2.1.0 · Android 17 support
+
+The app targets Android 17 and uses the updated Kotlin, Compose, Material 3 and Rust USB libraries. Automated graph tests cover Android 14 and 17.
+
+- Build 21 · `android-v2.1.0`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.1.0.apk`
+- SHA-256 `67fd38fab6c9952156c31ddaec1a8464914a4d25be8bdc4dc903621501843a24`

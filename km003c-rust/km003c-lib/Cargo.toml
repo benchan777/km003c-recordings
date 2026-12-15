@@ -34,8 +34,14 @@ pyo3 = { version = "0.29.0", features = ["extension-module"], optional = true }
 aes = "0.9.1"
 crc32fast = "1.5.0"
 rand = "0.10.2"
-uom.workspace = true
 usbpd = { workspace = true, optional = true }
+
+# Keep the desktop decoder on the measurement types used by usbpd 2.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+uom.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+uom = "0.38"
 
 [features]
 recording-json = ["dep:serde_json"]
