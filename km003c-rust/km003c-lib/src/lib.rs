@@ -2,6 +2,7 @@ pub mod adc;
 pub mod adcqueue;
 pub mod auth;
 pub mod constants;
+mod blocks;
 pub mod device;
 pub mod error;
 pub mod message;

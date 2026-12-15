@@ -325,3 +325,12 @@ Exports and direct graphs request up to 159 readings at a time. If a block times
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.3.zip`
 - SHA-256 `6665c76b296acca0af9aabb164ed9108c0035f1e9973ad6a49568ddd1e8a75af`
+
+## Mac 1.12.4 · Export cleanup
+
+Removed the temporary transfer diagnostics. CSV, raw JSON and direct graphs still use the faster block downloads and show live progress.
+
+- Build 27 · `mac-v1.12.4`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.4.zip`
+- SHA-256 `01ec788913ce6300783f72c97a9ce9458bd0a5f478f9d56cfef7ce0d84baf102`

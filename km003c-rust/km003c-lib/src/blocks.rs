@@ -1,9 +1,9 @@
-// Mac app transport. A completed A06 read returned 25 messages of 2544
+// Shared Mac and Android transport. A completed A06 read returned 25 messages of 2544
 // bytes and one of 2512. Avoid a long unsolicited stream by requesting
 // at most one such message at a time, with a fresh confirmation for each.
-use super::{FinalCounters, KM003C, LogMetadata, OfflineLog, event};
-use km003c_lib::error::KMError;
-use km003c_lib::offline::OFFLINE_LOG_SAMPLE_SIZE;
+use crate::{KM003C, LogMetadata, OfflineLog, offline::FinalCounters};
+use crate::error::KMError;
+use crate::offline::OFFLINE_LOG_SAMPLE_SIZE;
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -22,19 +22,12 @@ async fn fetch(
         return Err(KMError::InvalidPacket("Empty or invalid recording range".into()));
     }
     let mut data = Vec::with_capacity(expected);
-    event(format_args!(
-        "block mode samples={BLOCK_SAMPLES} timeout_ms={}",
-        BLOCK_LIMIT.as_millis()
-    ));
     while data.len() < expected {
         let offset = data.len();
         let size = (expected - offset).min(BLOCK_SAMPLES * OFFLINE_LOG_SAMPLE_SIZE);
-        event(format_args!("block offset={offset} size={size}"));
         // The caller drops the entire connection on failure. Never reuse an
         // endpoint with unread ciphertext or combine bytes from two attempts.
-        let block = timeout(BLOCK_LIMIT, read(base + offset as u32, size as u32))
-            .await
-            .inspect_err(|_| event(format_args!("block timeout offset={offset}")))??;
+        let block = timeout(BLOCK_LIMIT, read(base + offset as u32, size as u32)).await??;
         if block.len() != size {
             return Err(KMError::InvalidPacket(format!(
                 "Incomplete block at byte {offset}: expected {size}, received {}",
@@ -56,36 +49,41 @@ fn check_entry(original: &LogMetadata, current: Option<&LogMetadata>) -> Result<
     Ok(())
 }
 
-pub(super) async fn download(
-    device: &mut KM003C,
-    index: usize,
-    metadata: LogMetadata,
-    counters: FinalCounters,
-    progress: impl FnMut(usize, usize),
-) -> Result<OfflineLog, KMError> {
-    let bytes = fetch(
-        &metadata,
-        async |address, size| device.read_memory_block(address, size).await,
-        progress,
-    )
-    .await?;
-    if usize::from(metadata.sample_count) > BLOCK_SAMPLES {
-        event(format_args!("blocks complete, checking recording again"));
-        let catalog = timeout(super::CATALOG_LIMIT, device.request_log_metadata()).await??;
-        check_entry(&metadata, catalog.get(index))?;
+impl KM003C {
+    /// Read one recording using individually confirmed memory requests.
+    /// On failure discard the connection before retrying to avoid stale USB data.
+    pub async fn download_offline_log_in_blocks(
+        &mut self,
+        index: usize,
+        metadata: LogMetadata,
+        counters: FinalCounters,
+        progress: impl FnMut(usize, usize),
+    ) -> Result<OfflineLog, KMError> {
+        let bytes = fetch(
+            &metadata,
+            async |address, size| self.read_memory_block(address, size).await,
+            progress,
+        )
+        .await?;
+        if usize::from(metadata.sample_count) > BLOCK_SAMPLES {
+            let catalog = timeout(Duration::from_secs(20), self.request_log_metadata()).await??;
+            check_entry(&metadata, catalog.get(index))?;
+        }
+        OfflineLog::decode_with_counters(metadata, &bytes, counters)
     }
-    OfflineLog::decode_with_counters(metadata, &bytes, counters)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::metadata;
+    fn metadata() -> LogMetadata {
+        LogMetadata::from_bytes(&[0; crate::offline::LOG_METADATA_SIZE]).unwrap()
+    }
     use super::*;
 
     #[tokio::test]
     async fn reads_are_contiguous_and_cover_exactly_the_selected_log() {
         for total in [1u16, 4, 158, 159, 160, 318, 1126, 4132, 4376, 10_000, u16::MAX] {
-            let mut m = metadata(b"A06.d");
+            let mut m = metadata();
             m.sample_count = total;
             m.data_offset = 226_048;
             let base = m.data_address().unwrap();
@@ -121,7 +119,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_transfers_never_report_or_return_partial_samples() {
-        let mut m = metadata(b"A06.d");
+        let mut m = metadata();
         m.sample_count = 4132;
         for bad in [0, 4, 400, 464, 2543, 2545, 2944, 3008] {
             let mut counts = vec![];
@@ -152,7 +150,7 @@ mod tests {
 
     #[test]
     fn rechecks_original_catalog_entry_before_decoding() {
-        let m = metadata(b"A06.d");
+        let m = metadata();
         let mut moved = m.clone();
         moved.data_offset += 16;
         assert!(check_entry(&m, Some(&m)).is_ok());

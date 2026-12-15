@@ -372,6 +372,8 @@ pub struct OfflineLog {
 pub enum FinalCounters {
     RequireMatch,
     RecalculateForCsv,
+    /// Keep both counter sources intact. The caller will compare them before saving.
+    PreserveForReview,
 }
 
 impl OfflineLog {

@@ -1,10 +1,12 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.12.4", @27, @"Export cleanup",
+          @"Removed the temporary transfer diagnostics. CSV, raw JSON and direct graphs still use the faster block downloads and show live progress."],
         @[@"1.12.3", @26, @"Shorter USB waits",
-          @"Exports and direct graphs request up to 159 readings at a time. If a block times out or the meter rejects the request, the app retries the full recording on a new connection. Debug Log shows which method ran."],
-        @[@"1.12.2", @25, @"Export debug log",
-          @"Copy a live log during a USB transfer or open Debug Log afterward. The log records timing for CSV, raw JSON and direct graphs. It stays in memory until the next transfer or until you quit."],
+          @"Exports and direct graphs request up to 159 readings at a time. If a block times out or the meter rejects the request, the app retries the full recording on a new connection."],
+        @[@"1.12.2", @25, @"Export diagnostics",
+          @"Added temporary timing diagnostics to investigate delays during USB transfers."],
         @[@"1.12.1", @24, @"USB download timing",
           @"The app rechecks pending USB reads during exports and direct graph loading. This can shorten pauses near the end of a download if a completion notification is missed. The app still checks that every reading arrived."],
         @[@"1.12.0", @23, @"Meter energy and capacity",
