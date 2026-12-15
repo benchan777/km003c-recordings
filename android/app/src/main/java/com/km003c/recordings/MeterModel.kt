@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -102,7 +103,12 @@ data class Saved(val name: String, val uri: Uri, val mime: String, val custom: B
         get() = if (custom) "Saved as $name" else "Saved to Downloads / KM003C"
 }
 
-class MeterModel(private val app: Application) : AndroidViewModel(app) {
+class MeterModel(private val app: Application, private val state: SavedStateHandle) : AndroidViewModel(app) {
+    private val cache = PendingExport(app.cacheDir)
+    private var pendingId: String?
+        get() = state["pendingExport"]
+        set(value) { state["pendingExport"] = value }
+    private var reading: MeterTransfer? = null
     private val usb = app.getSystemService(UsbManager::class.java)
     private val permission = app.packageName + ".USB_GRANT"
     var meter by mutableStateOf<UsbDevice?>(null)
@@ -161,22 +167,29 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             .getOrNull()
 
     fun finishSave(uri: Uri?) {
-        val file = pendingSave
+        val original = pendingSave
+        val id = pendingId
         pendingSave = null
+        pendingId = null
         if (uri == null) {
+            if (id != null) viewModelScope.launch(Dispatchers.IO) { cache.discard(id) }
             resumeCatalog()
             return
         }
-        if (file == null) {
-            problem = "The export is no longer in memory. Please start it again."
-            return
-        }
         runTask("Saving file…") {
-            last =
-                withContext(Dispatchers.IO) {
+            last = withContext(Dispatchers.IO) {
+                try {
+                    val file = original ?: try {
+                        cache.recover(checkNotNull(id))
+                    } catch (e: Exception) {
+                        throw IOException("The temporary export is missing or damaged. Export again.", e)
+                    }
                     file.write(app.contentResolver, uri)
                     Saved(displayName(uri) ?: file.name, uri, file.mime, true)
+                } finally {
+                    if (id != null) cache.discard(id)
                 }
+            }
         }
     }
 
@@ -200,7 +213,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     private var deferredCatalog = false
 
     private fun resumeCatalog() {
-        if (deferredCatalog && pendingSave == null && status == null && graph == null) {
+        if (deferredCatalog && pendingId == null && status == null && graph == null) {
             deferredCatalog = false
             if (granted) sync(true)
         }
@@ -220,6 +233,8 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
         }
 
     init {
+        val active = pendingId
+        viewModelScope.launch(Dispatchers.IO) { cache.prune(active) }
         val filter =
             IntentFilter(permission).apply {
                 addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -229,6 +244,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        reading?.cancel()
         transfer?.cancel()
         app.unregisterReceiver(receiver)
     }
@@ -241,6 +257,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             val allowed = next != null && usb.hasPermission(next)
             val changed = next?.deviceName != meter?.deviceName || allowed != granted
             if (changed) {
+                reading?.disconnect()
                 generation++
                 meter = next
                 change = null
@@ -263,7 +280,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             if (next == null) {
                 if (refresh) problem = "No KM003C found. Check the cable and use the HID/PC port."
             } else if (allowed) {
-                if (status == null && pendingSave == null && graph == null) load(next)
+                if (status == null && pendingId == null && graph == null) load(next)
                 else deferredCatalog = true
             } else if (!allowed && refresh) {
                 awaiting = next.deviceName
@@ -282,7 +299,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun runTask(label: String, job: suspend () -> Unit) {
-        if (status != null || pendingSave != null) return
+        if (status != null || pendingId != null) return
         status = label
         problem = null
         viewModelScope.launch {
@@ -308,6 +325,15 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
         raw: Boolean = false,
         monitor: MeterTransfer = MeterTransfer(""),
     ): ByteArray {
+        reading = monitor
+        try {
+            return readConnected(d, key, raw, monitor)
+        } finally {
+            reading = null
+        }
+    }
+
+    private suspend fun readConnected(d: UsbDevice, key: String, raw: Boolean, monitor: MeterTransfer): ByteArray {
         val start = generation
         for (attempt in 0..1) {
             try {
@@ -332,6 +358,8 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 check(start == generation) { "USB connection changed. Refresh and retry." }
                 return bytes
             } catch (e: IOException) {
+                // A native failure can precede the detach broadcast.
+                sync()
                 monitor.checkActive()
                 if (!shouldRetryUsb(e, attempt)) throw e
                 status = "Retrying USB transfer…"
@@ -414,10 +442,12 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                     }
                 }
             monitor.checkActive()
-            if (view && raw) {
-                monitor.update("Preparing raw graph")
+            if (view) {
+                monitor.update(if (raw) "Preparing raw graph" else "Preparing graph")
                 val model = withContext(Dispatchers.Default) {
-                    rawPreviewRecording(r, Samples(bytes, r.count), monitor::checkActive)
+                    val samples = Samples(bytes, r.count)
+                    if (raw) rawPreviewRecording(r, samples, monitor::checkActive)
+                    else previewRecording(r, samples, monitor::checkActive)
                 }
                 monitor.checkActive()
                 preview = model
@@ -440,16 +470,8 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                         }
                     }
             monitor.checkActive()
-            if (view) {
-                monitor.update("Preparing graph")
-                val model = withContext(Dispatchers.Default) { previewRecording(r, content, checkNotNull(samples).resets) }
-                monitor.checkActive()
-                preview = model
-                graph = model.data
-            } else {
-                monitor.commit()
-                save(r, raw, content, custom)
-            }
+            monitor.commit()
+            save(r, raw, content, custom)
         }
     }
 
@@ -461,8 +483,11 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", java.util.Locale.US))
         val name = "$base-$stamp" + if (raw) "-raw.json" else "-converted.csv"
         val mime = if (raw) "application/json" else "text/csv"
-        if (custom) pendingSave = ExportDocument(name, mime, bytes)
-        else last = withContext(Dispatchers.IO) { saveToDownloads(name, mime, bytes) }
+        if (custom) {
+            val document = ExportDocument(name, mime, bytes)
+            pendingId = withContext(Dispatchers.IO) { cache.stage(document) }
+            pendingSave = document
+        } else last = withContext(Dispatchers.IO) { saveToDownloads(name, mime, bytes) }
     }
 
     private fun saveToDownloads(name: String, mime: String, bytes: ByteArray): Saved {

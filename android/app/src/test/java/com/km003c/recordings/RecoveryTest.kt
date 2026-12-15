@@ -21,7 +21,7 @@ class RecoveryTest {
         assertEquals(listOf(3, 6), raw.data.resets)
         assertEquals("12.345678", raw.data.rows[0].raw[0])
         assertEquals("0.000000", raw.data.rows[3].raw[4])
-        val csv = previewRecording(r, raw.csv, s.resets)
+        val csv = previewRecording(r, s)
         assertEquals(listOf(0.0, 1.0, 2.0, 2.0, 2.1, 2.2, 2.201, 2.21), csv.data.rows.map { it.values[4] })
         assertEquals("0.010000", raw.data.rows.last().raw[4])
         assertEquals("0.000100", csv.data.rows.last().raw[5])

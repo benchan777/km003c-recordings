@@ -70,7 +70,7 @@ class ExportTest {
         for (i in 1..3) b.putInt(5000000).putInt(-2000000).putInt(-i * 11).putInt(-i * 125)
         val r = Recording("test.d", 3, 1000, "id")
         val raw = rawPreviewRecording(r, Samples(b.array(), 3))
-        val preview = previewRecording(r, raw.csv)
+        val preview = previewRecording(r, Samples(b.array(), 3))
         for (i in 0..2) {
             assertEquals(raw.data.rows[i].raw.slice(4..5), preview.data.rows[i].raw.slice(4..5))
         }

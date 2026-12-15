@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.1.0
+# KM003C Recordings for Android 2.1.1
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -31,11 +31,17 @@ Open More options > About, then What’s New. The Android release summaries are 
 4. Tap a recording. Use View raw graph for the stored samples or View graph for the CSV preview. During the
    transfer, you can see the number of readings received and cancel.
    Tap Jump to change to inspect counter breaks and reversals. Raw graph
-   uses the original samples in memory. Only Save CSV converts them.
+   uses the original samples in memory. View graph builds the same fields as
+   the CSV writer directly from the samples. Neither graph creates a CSV until you save.
+   An uncertain Wh/Ah marker identifies an abrupt jump or a prolonged zero
+   dropout that returns within 5% of the old level after at least three zeros.
    Tap Save CSV to keep a copy without another USB transfer.
 5. For an immediate file export, tap a recording and choose Save CSV or
    Save raw JSON. Save to Downloads writes to Downloads / KM003C. Choose location
-   opens the Android file picker after conversion. Both destinations also
+   temporarily stages a private copy in app cache while the system file picker
+   is open. This lets Android restore an interrupted export. The app deletes the
+   copy after saving or cancelling and removes abandoned copies older than 24
+   hours at startup. If Android clears cache, export again. Both destinations also
    work from Save CSV in the graph. Tap Share after saving, or More options > Share last export.
 
 CSV and graphs show positive magnitudes. Older files stay unchanged on disk.
@@ -51,7 +57,8 @@ Differences between the summary and the last sample do not interrupt export.
 
 Downloads use blocks of up to 159 samples and check the recording again
 after a multi-block read. On timeout or block refusal the app can retry the
-full recording on a fresh connection.
+full recording on a fresh connection. A disconnect stops the current read.
+Reconnect and grant access to reload the list, then reselect the recording.
 The meter is read-only. This app has no live recording or deletion action.
 
 If the meter is missing, unlock the phone, check the HID/PC port, try

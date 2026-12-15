@@ -45,6 +45,7 @@ class Bands(val items: List<Band>, val clipped: Int)
 
 fun GraphData.bands(visible: IntRange, mask: Int): Bands {
     val outside = BooleanArray(visible.last - visible.first + 1)
+    val scratch by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(outside.size) }
     val bands =
         tileOrder
             .filter { mask.shows(it) }
@@ -58,12 +59,17 @@ fun GraphData.bands(visible: IntRange, mask: Int): Bands {
                         }
                     return@map band
                 }
-                val values = DoubleArray(outside.size) { rows[visible.first + it].values[m.column] }
-                val scale = graphScale(values)
+                // Reuse one buffer across traces. Partitioning preserves the extrema
+                // at the ends, but clipping must use the original sample order.
+                val values = scratch
+                for (i in values.indices) values[i] = rows[visible.first + i].values[m.column]
+                val scale = graphScale(values, reuse = true)
                 if (scale.outside > 0)
-                    for (i in values.indices) if (values[i] < scale.low || values[i] > scale.high)
-                        outside[i] = true
-                Band(m, values.min(), values.max(), scale)
+                    for (i in values.indices) {
+                        val v = rows[visible.first + i].values[m.column]
+                        if (v < scale.low || v > scale.high) outside[i] = true
+                    }
+                Band(m, values.first(), values.last(), scale)
             }
     return Bands(bands, outside.count { it })
 }

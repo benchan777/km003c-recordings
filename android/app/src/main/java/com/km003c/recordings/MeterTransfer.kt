@@ -18,8 +18,10 @@ fun compatibleCSV(samples: Samples, ms: Int, progress: (Float) -> Unit = {}): By
     return bytes.toByteArray()
 }
 
-fun previewRecording(r: Recording, csv: ByteArray, resets: List<Int> = emptyList()): MeterGraph =
-    MeterGraph(r, csv.inputStream().bufferedReader().use { readGraph(it, r.name, resets) }) { csv }
+fun previewRecording(r: Recording, samples: Samples, check: () -> Unit = {}): MeterGraph {
+    require(r.count == samples.count)
+    return MeterGraph(r, samples.processedGraph(r.name, r.ms, check)) { compatibleCSV(samples, r.ms) }
+}
 
 data class TransferSnapshot(
     val phase: String,
@@ -67,7 +69,12 @@ class MeterTransfer(
         if (!committing) cancelled = true
     }
 
+    @Volatile private var disconnected = false
+
+    fun disconnect() { disconnected = true }
+
     fun checkActive() {
+        if (disconnected) throw java.io.IOException("Meter disconnected. Reconnect and select the recording again.")
         if (cancelled) throw java.util.concurrent.CancellationException()
     }
 
@@ -87,7 +94,7 @@ class MeterTransfer(
     }
 
     fun report(done: Int, total: Int): Boolean {
-        if (cancelled) return false
+        if (cancelled || disconnected) return false
         if (total > 0) {
             if (done >= total) update("Checking readings")
             else update("Downloading over USB", done, total)

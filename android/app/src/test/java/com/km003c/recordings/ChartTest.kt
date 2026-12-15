@@ -32,7 +32,7 @@ class ChartTest {
     }
 
     @Test
-    fun directGraphUsesExportBytes() {
+    fun directGraphMatchesExportFields() {
         val b = ByteBuffer.allocate(140 * 16).order(ByteOrder.LITTLE_ENDIAN)
         repeat(140) { i ->
             b.putInt(11901119 + i * 57)
@@ -40,7 +40,7 @@ class ChartTest {
                 .putInt(-123 - i * 80).putInt(-456 - i * 912)
         }
         val r = Recording("A05.d", 140, 5000, "test")
-        val loaded = previewRecording(r, compatibleCSV(Samples(b.array(), 140), r.ms))
+        val loaded = previewRecording(r, Samples(b.array(), 140))
         assertArrayEquals(javaClass.getResourceAsStream("/mac-counters.csv")!!.readBytes(), loaded.csv)
         assertEquals("A05.d", loaded.data.name)
         assertEquals(695000L, loaded.data.rows.last().ms)

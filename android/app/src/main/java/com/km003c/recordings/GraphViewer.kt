@@ -389,7 +389,7 @@ fun GraphViewer(
                             modifier = Modifier.fillMaxWidth().height(36.dp),
                             contentPadding = PaddingValues(0.dp),
                         ) {
-                            val label = if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
+                            val label = if (target in data.uncertain) "Uncertain Wh/Ah" else if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
                             Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
                                  color = Trace, fontSize = 13.sp)
                         }

@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.1.1",
+            22,
+            "Faster graphs and safer exports",
+            "Graphs prepare readings directly and create CSV only on save. Improved zoom performance, recovery after USB disconnects and file picker interruptions, and detection of prolonged counter dropouts. Uncertain corrections are marked in the graph.",
+        ),
+        Release(
             "2.1.0",
             21,
             "Android 17 support",

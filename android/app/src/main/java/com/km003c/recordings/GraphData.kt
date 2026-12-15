@@ -29,6 +29,7 @@ class GraphData(
     val rows: List<Reading>,
     val rawMeter: Boolean = false,
     val resets: List<Int> = emptyList(),
+    val uncertain: Set<Int> = emptySet(),
 ) {
     val full =
         Viewport(rows.first().ms.toDouble(), max(1L, rows.last().ms - rows.first().ms).toDouble())
@@ -236,10 +237,10 @@ internal fun DoubleArray.sortTails(limit: Int) {
     sort(lastIndex - limit, size)
 }
 
-fun graphScale(values: DoubleArray): GraphScale {
+fun graphScale(values: DoubleArray, reuse: Boolean = false): GraphScale {
     val v =
         if ((1..values.lastIndex).all { values[it] >= values[it - 1] }) values
-        else values.copyOf().apply { sortTails(size / 50) }
+        else (if (reuse) values else values.copyOf()).apply { sortTails(size / 50) }
     val end = v.lastIndex
     val limit = v.size / 50
     val core = v[end - limit] - v[limit]

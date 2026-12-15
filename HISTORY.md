@@ -532,3 +532,12 @@ The app targets Android 17 and uses the updated Kotlin, Compose, Material 3 and 
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.1.0.apk`
 - SHA-256 `67fd38fab6c9952156c31ddaec1a8464914a4d25be8bdc4dc903621501843a24`
+
+## Android 2.1.1 · Graph and export improvements
+
+Processed graphs use sample fields directly. Zooming reuses trace buffers. Custom exports can recover after process loss in the file picker. USB disconnects stop active reads. Prolonged zero dropouts that rebound near the previous counter are bridged and marked uncertain.
+
+- Build 22 · `android-v2.1.1`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.1.1.apk`
+- SHA-256 `490f8d4ae7e9b8524280e3277eb87b4785011877d5c26ccf38d5d945dfa3d802`

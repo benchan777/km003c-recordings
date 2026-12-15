@@ -170,6 +170,25 @@ class ViewerTest {
         Assert.assertNull(vm.problem)
     }
 
+    @Test fun restoreAfterPickerProcessLoss() {
+        val app = rule.activity.application
+        val doc = ExportDocument("A.csv", "text/csv", File("src/test/resources/mac.csv").readBytes())
+        val cache = PendingExport(app.cacheDir)
+        val id = cache.stage(doc)
+        val state = androidx.lifecycle.SavedStateHandle(mapOf("pendingExport" to id))
+        val vm = MeterModel(app, state)
+        val target = File(app.cacheDir, "recovered.csv")
+        vm.finishSave(android.net.Uri.fromFile(target))
+        rule.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.status == null
+        }
+        Assert.assertNull(vm.problem)
+        Assert.assertArrayEquals(doc.bytes, target.readBytes())
+        Assert.assertNull(state.get<String>("pendingExport"))
+        Assert.assertFalse(File(app.cacheDir, "pending-exports/$id").exists())
+    }
+
     @Test fun lightRecordings() = checkRecordings(false)
     @Test fun darkRecordings() = checkRecordings(true)
 
@@ -382,7 +401,7 @@ class ViewerTest {
         for (wh in listOf(0, 200, 300, 0, 10, 20)) b.putInt(11000000).putInt(-500000).putInt(-100).putInt(-wh)
         val samples = Samples(b.array(), 6)
         val rec = Recording("A07.d", 6, 1000, "test")
-        val data = previewRecording(rec, compatibleCSV(samples, 1000), samples.resets).data
+        val data = previewRecording(rec, samples).data
         rule.setContent { MaterialTheme { GraphViewer(data, save = {}, openCsv = {}) {} } }
         rule.onNodeWithText("Adjusted Wh/Ah", substring = true).performClick()
         rule.onNodeWithText("Sample 4 of 6").assertIsDisplayed()
