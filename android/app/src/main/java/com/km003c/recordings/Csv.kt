@@ -39,7 +39,7 @@ class Samples(bytes: ByteArray, val count: Int) {
     private fun total(x: Double) = BigDecimal(x).setScale(6,HALF_UP).toPlainString()
 
     fun write(out: Writer, ms: Int, progress: (Float)->Unit = {}) {
-        require(ms in 1..120000) { "Choose an interval from 0.001 to 120 seconds." }
+        require(ms in 1..255000) { "Invalid recorded interval. Choose a custom interval." }
         out.write("Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n")
         var wh = 0.0
         var ah = 0.0

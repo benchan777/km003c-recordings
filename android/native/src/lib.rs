@@ -1,7 +1,7 @@
 // JNI owns only a duplicate of the fd. Kotlin keeps UsbDeviceConnection alive
 // until read() returns. No USB enumeration, reset or writes to meter storage.
 use km003c_lib::{LogMetadata, OfflineLog, offline::FinalCounters};
-use km003c_lib::uom::si::{time::{millisecond, second}, power::watt};
+use km003c_lib::uom::si::{time::second, power::watt};
 use serde_json::json;
 use std::io::Write;
 type Result<T> = std::result::Result<T,String>;
@@ -9,7 +9,7 @@ type Result<T> = std::result::Result<T,String>;
 fn catalog(entries:&[LogMetadata]) -> Vec<u8> {
     let items:Vec<_>=entries.iter().map(|m|json!({
         "name":m.filename_lossy(),"count":m.sample_count,
-        "ms":m.interval.get::<millisecond>().round() as u32,
+        "ms":m.interval_millis(),
         "key":hex::encode(m.to_bytes())
     })).collect();
     serde_json::to_vec(&items).unwrap()
@@ -47,11 +47,13 @@ fn metadata_json(metadata: &LogMetadata) -> serde_json::Value {
         "filename": metadata.filename_lossy(),
         "filename_raw": metadata.filename_raw,
         "sample_count": metadata.sample_count,
-        "interval_ms": metadata.interval.get::<millisecond>(),
+        "interval_ms": metadata.interval_millis(),
         "flags": metadata.flags,
         "recorded_duration_seconds": metadata.recorded_duration.get::<second>(),
         "calculated_duration_seconds": metadata.calculated_duration().get::<second>(),
-        "unknown_0x10": metadata.unknown_0x10,
+        "unknown_0x10": metadata.legacy_word_0x10(),
+        "completion_marker": metadata.completion_marker,
+        "max_samples": metadata.max_samples,
         "final_charge_uah": metadata.final_charge_raw_uah(),
         "final_energy_uwh": metadata.final_energy_raw_uwh(),
         "data_offset": metadata.data_offset,
@@ -120,6 +122,25 @@ mod tests {
         assert!(selected(vec![a.clone(),a.clone()],&key).is_err());
         assert!(String::from_utf8(catalog(&[a])).unwrap().contains(&key));
     }
+    #[test]
+    fn android_catalog_and_export_use_recorded_seconds() {
+        for seconds in [1u8, 5, 10, 120, 255] {
+            let mut wire = metadata().to_bytes();
+            wire[0x11] = seconds;
+            wire[0x12..0x14].copy_from_slice(&2u16.to_le_bytes());
+            let m = LogMetadata::from_bytes(&wire).unwrap();
+            let rows: serde_json::Value = serde_json::from_slice(&catalog(&[m.clone()])).unwrap();
+            assert_eq!(rows[0]["ms"], u32::from(seconds)*1000);
+            assert_eq!(rows[0]["key"], hex::encode(&wire));
+            let picked = selected(vec![m], rows[0]["key"].as_str().unwrap()).unwrap();
+            let log = OfflineLog::decode_with_counters(picked, &[0; 32], mode(false)).unwrap();
+            let j: serde_json::Value = serde_json::from_slice(&output(log,true)).unwrap();
+            assert_eq!(j["metadata"]["interval_ms"], rows[0]["ms"]);
+            assert_eq!(j["metadata"]["max_samples"], 10_000);
+            assert_eq!(j["samples"][1]["elapsed_seconds"], f64::from(seconds));
+        }
+    }
+
     #[test]
     fn formats(){
         let mut m=metadata();m.sample_count=1;

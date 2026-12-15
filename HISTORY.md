@@ -109,3 +109,12 @@ Fixed a mix-up between the sample limit and recording interval that could show 1
 - Source archive · reconstructed Rust lineage
 - `KM003C-Offline-Recordings-Mac-v1.4.4.zip`
 - SHA-256 `0486875629ffa197d694430b390741d434943b99841d08275da987ccbececc39`
+
+## Android 1.0.1 · Corrected sample timing
+
+Fixed a mix-up between the sample limit and recording interval that could show 1-second readings as 10 seconds apart. Re-export affected recordings to correct their timestamps and totals.
+
+- Build 2 · `android-v1.0.1`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Android-1.0.1.apk`
+- SHA-256 `c8fb66d02081bfa683817f54c49e495391e6429f31c0765211aa458e46ec676c`
