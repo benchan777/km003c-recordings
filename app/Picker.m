@@ -115,9 +115,15 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 }
 @end
 
+#import "GraphView.h"
+
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
 @property(nonatomic,strong) NSDictionary *request, *data, *info;
 @property(nonatomic,strong) NSWindow *window, *sheet;
+@property(nonatomic,strong) NSView *catalogView;
+@property(nonatomic) NSSize catalogMinimum;
+@property(nonatomic) NSRect catalogFrame;
+@property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
 @property(nonatomic,strong) NSButton *primary;
 @property(nonatomic,strong) NSPopUpButton *format;
@@ -149,8 +155,93 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     if(self.window.attachedSheet) [self.window endSheet:self.window.attachedSheet];
 }
 - (void)onClose:(id)sender {
-    if(self.window.attachedSheet) [self closeSheet:nil];
-    else [self finish:self.back];
+    if(self.window.attachedSheet) {
+        if([self.window.attachedSheet isKindOfClass:NSOpenPanel.class])
+            [(NSOpenPanel *)self.window.attachedSheet cancel:nil];
+        else [self closeSheet:nil];
+    } else if(self.catalogView){
+        self.loadTicket++;
+        self.window.contentMinSize=self.catalogMinimum;
+        self.window.contentView=self.catalogView;
+        self.catalogView=nil;
+        self.window.acceptsMouseMovedEvents=NO;
+        self.window.title=@"KM003C Offline Recordings";
+        if(!(self.window.styleMask & NSWindowStyleMaskFullScreen))
+            [self.window setFrame:self.catalogFrame display:YES];
+        [self.window makeFirstResponder:self.table?:self.primary];
+    } else [self finish:self.back];
+}
+- (void)displayGraph:(KMGraph)g name:(NSString *)name {
+    if(!self.catalogView){
+        self.catalogMinimum=self.window.contentMinSize;
+        self.catalogFrame=self.window.frame;
+        self.catalogView=self.window.contentView;
+    }
+    KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self];
+    self.window.contentView=graph;
+    self.window.contentMinSize=NSMakeSize(710,580);
+    self.window.title=[@"CSV Graph — " stringByAppendingString:name];
+    if(!(self.window.styleMask & NSWindowStyleMaskFullScreen)){
+        NSRect frame=self.window.frame;
+        NSRect screen=self.window.screen.visibleFrame;
+        NSRect enlarged=[self.window frameRectForContentRect:NSMakeRect(0,0,900,638)];
+        CGFloat h=MIN(NSHeight(screen),MAX(NSHeight(frame),NSHeight(enlarged)));
+        CGFloat w=MIN(NSWidth(screen),MAX(NSWidth(frame),NSWidth(enlarged)));
+        NSRect target=NSMakeRect(NSMidX(frame)-w/2,NSMidY(frame)-h/2,w,h);
+        target.origin.x=kmClamp(target.origin.x,NSMinX(screen),NSMaxX(screen)-w);
+        target.origin.y=kmClamp(target.origin.y,NSMinY(screen),NSMaxY(screen)-h);
+        [self.window setFrame:target display:YES];
+    }
+    self.window.acceptsMouseMovedEvents=YES;
+    [self.window makeFirstResponder:graph];
+}
+- (void)loadCSV:(NSURL *)url {
+    if(!url || self.finished)return;
+    NSInteger ticket=++self.loadTicket;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            KMGraph g={0};
+            int line=0;
+            NSNumber *size=nil;
+            [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+            NSError *error=nil;
+            NSData *data=size.unsignedLongLongValue>KM_MAX_BYTES?nil:
+                [NSData dataWithContentsOfURL:url options:NSDataReadingUncached error:&error];
+            NSString *issue=nil;
+            if(size.unsignedLongLongValue>KM_MAX_BYTES)issue=@"Open one recording at a time, up to 16 MB.";
+            else if(!data)issue=error.localizedDescription?:@"The CSV could not be read. Choose the file again.";
+            else if(!kmRead(&g,data.bytes,data.length,&line)){
+                issue=line>1?[NSString stringWithFormat:@"Check line %d. Use a KM003C CSV with six measurements and increasing Time(ms), up to 65,535 readings.",line]:
+                   @"Choose a Compatible CSV exported by the KM003C Mac or Android app.";
+            }
+            dispatch_async(dispatch_get_main_queue(),^{
+                KMGraph owned=g;
+                if(self.finished || ticket!=self.loadTicket){kmFree(&owned);return;}
+                if(issue){
+                    if(self.window.attachedSheet)return;
+                    NSAlert *alert=[[NSAlert alloc] init];
+                    alert.messageText=@"Could not open graph";alert.informativeText=issue;
+                    [alert addButtonWithTitle:@"OK"];
+                    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+                }else [self displayGraph:owned name:url.lastPathComponent];
+            });
+        }
+    });
+}
+- (void)openCSV:(id)sender {
+    if(self.window.attachedSheet)return;
+    self.loadTicket++;
+    NSOpenPanel *open=NSOpenPanel.openPanel;
+    open.canChooseDirectories=NO;open.allowsMultipleSelection=NO;
+    open.allowedContentTypes=@[UTTypeCommaSeparatedText,UTTypePlainText];
+    open.prompt=@"Open Graph"; open.message=@"Choose a KM003C CSV recording.";
+    [open beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){
+        if(result==NSModalResponseOK)[self loadCSV:open.URL];
+    }];
+}
+- (void)openLastCSV:(id)sender {
+    if(self.window.attachedSheet)return;
+    [self loadCSV:[NSURL fileURLWithPath:self.data[@"savedCSV"]]];
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     [self onClose:sender];return NO;
@@ -329,8 +420,8 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         [self.format addItemsWithTitles:self.data[@"formats"]];
         [self.format selectItemAtIndex:[self.data[@"format"] integerValue]];
         self.format.accessibilityLabel=@"Export format";
-        self.format.toolTip=@"Compatible CSV uses the recorded interval. Choose a custom interval to override it.";
-        place(root,self.format,-right-30,-20,218,36);
+        self.format.toolTip=@"Compatible CSV uses the interval saved with the recording.";
+        place(root,self.format,-right-30,-20,168,36);
     }
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)notice {
@@ -348,6 +439,10 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"Close Window" action:@selector(onClose:) keyEquivalent:@"w"].target=self;
     [menu addItemWithTitle:@"Quit KM003C Offline Recordings" action:@selector(terminate:) keyEquivalent:@"q"].target=NSApp;
+    NSMenuItem *file=[[NSMenuItem alloc] init];
+    [main addItem:file];
+    file.submenu=[[NSMenu alloc] initWithTitle:@"File"];
+    [file.submenu addItemWithTitle:@"Open CSV Graph…" action:@selector(openCSV:) keyEquivalent:@"o"].target=self;
     NSApp.mainMenu=main;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notice {
@@ -374,7 +469,11 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     NSView *root=self.window.contentView;
     place(root,text(@"POWER-Z",11,NSFontWeightBold,accent()),26,3,200,16);
     NSString *title=self.devices?@"USB meters":(self.storage?@"Meter storage":@"Recordings");
-    place(root,text(title,27,NSFontWeightBold,ink()),25,20,-150,36);
+    place(root,text(title,27,NSFontWeightBold,ink()),25,20,-285,36);
+    NSButton *open=button(@" Open CSV…",self,@selector(openCSV:));
+    open.image=symbol(@"chart.xyaxis.line",14);
+    open.imagePosition=NSImageLeft;open.toolTip=@"Open a CSV graph (⌘O)";
+    place(root,open,-128,15,142,35);
     NSButton *about=button(@" About",self,@selector(about:));
     about.image=symbol(@"info.circle",14);
     about.imagePosition=NSImageLeft;
@@ -399,7 +498,9 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         place(notice,glyph(success?@"checkmark.circle.fill":@"exclamationmark.triangle.fill",16,color),12,12,22,22);
         NSTextField *message=paragraph(status,color);
         message.toolTip=status;
-        place(notice,message,43,9,-12,-5);
+        BOOL canView=success && [self.data[@"savedCSV"] length];
+        place(notice,message,43,9,canView?-144:-12,-5);
+        if(canView)place(notice,button(@"View Graph",self,@selector(openLastCSV:)),-10,6,123,35);
     }
     [self addButtons:root];
     if(list) [self addList:root top:203+banner];

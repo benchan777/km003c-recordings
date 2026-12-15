@@ -28,8 +28,8 @@ function exercise(stopAt) {
             if(i===0||i===2)assert.equal(req.rows.length,0);
             if(i===3)assert.equal(req.initial,1);
             if(i>=4)assert.deepEqual(req.presentation.records[0],{name:"test.d",readings:"6",interval:"1 s",duration:"5s",limit:"10,000",size:"96 bytes",reported:"6 s"});
-            if(i===6)assert.equal(req.presentation.format,2);
-            return JSON.stringify({action:i===stopAt?"Quit":actions[i],index:i===1||i===3?1:req.rows.length?0:-1,format:2});
+            if(i===6)assert.equal(req.presentation.format,1);
+            return JSON.stringify({action:i===stopAt?"Quit":actions[i],index:i===1||i===3?1:req.rows.length?0:-1,format:1});
         }
     };
     const scope=vm.createContext({ObjC:{import(){}},Application:{currentApplication:()=>ui},$});

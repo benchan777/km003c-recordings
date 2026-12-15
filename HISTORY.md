@@ -145,3 +145,12 @@ Removed the custom interval option. CSV timestamps and running totals use the in
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.1.1.apk`
 - SHA-256 `b347800ee19e46f8de4d4587c02781c492e607ebe36cefcda350184f55aee543`
+
+## Mac 1.6.0 · Interactive CSV graphs
+
+Open a CSV or view a graph after export. Hover for exact readings, scroll or pinch to zoom, and drag to pan. The app uses the recorded interval automatically and removes the manual override.
+
+- Build 13 · `mac-v1.6.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.6.0.zip`
+- SHA-256 `dc276add6bbc974b01431201aa3fefc3b13bc33d7d8c7e6ae23051d898b54c72`

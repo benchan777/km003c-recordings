@@ -19,36 +19,10 @@ function number(x, label) {
     if (typeof x !== "number" || !Number.isFinite(x)) throw Error("Invalid " + label + " in the recording.");
     return x;
 }
-// The original firmware counters provide an independent cadence check. Only
-// use stable, moving readings and require charge and energy to agree.
-function intervalEvidence(log) {
-    const candidates = [];
-    const rows = log.samples;
-    for (let i = 1; i < rows.length; i++) {
-        const p = rows[i-1], c = rows[i];
-        const a = c.current_ua, v = c.voltage_uv;
-        if (![a,v,p.current_ua,p.voltage_uv,p.charge_uah,c.charge_uah,p.energy_uwh,c.energy_uwh].every(Number.isFinite) ||
-            Math.abs(a) < 100000 || v < 1000000 ||
-            Math.abs(a-p.current_ua) > Math.abs(a)*0.08 ||
-            Math.abs(v-p.voltage_uv) > v*0.08) continue;
-        const ca = (c.charge_uah-p.charge_uah) * 3600000/a;
-        const ew = (c.energy_uwh-p.energy_uwh) * 3600000/(v*a/1000000);
-        if (ca < 700 || ca > 145000 || ew < 700 || ew > 145000 ||
-            Math.abs(ca-ew) > 0.18*Math.max(ca,ew)) continue;
-        candidates.push(ca);
-    }
-    if (candidates.length < 16) return null;
-    candidates.sort((a,b) => a-b);
-    const median = candidates[Math.floor(candidates.length/2)];
-    const ms = Math.round(median/1000)*1000;
-    if (ms < 1000 || ms > 120000 || Math.abs(ms-median) > ms*0.18) return null;
-    const confirming = candidates.filter(x => Math.abs(x-ms) <= ms*0.20).length;
-    return confirming >= Math.max(16,Math.ceil(candidates.length*0.75)) ? {ms, confirming} : null;
-}
-function makeCsv(log, selectedInterval, update) {
+function makeCsv(log, update) {
     const meta = log.metadata;
-    const ms = number(selectedInterval == null ? meta.interval_ms : selectedInterval, "sample interval");
-    if (!Number.isInteger(ms) || ms <= 0) throw Error("The recording interval must be a positive whole number of milliseconds.");
+    const ms = number(meta.interval_ms, "sample interval");
+    if (!Number.isInteger(ms) || ms <= 0) throw Error("The meter did not save a valid interval. Try Raw JSON.");
     if (!Array.isArray(log.samples) || log.samples.length !== meta.sample_count || !log.samples.length)
         throw Error("The downloaded recording was empty or incomplete.");
     const csv = [header];
@@ -194,29 +168,6 @@ function run(argv) {
         if (!Array.isArray(entries)) throw Error("The meter did not return a recording list.");
         return entries;
     }
-    function customInterval(defaultMs) {
-        const choice = ui.displayDialog("Enter the interval between samples in seconds. For example, type 1 for one reading per second.",
-            {withTitle:title, defaultAnswer:String(defaultMs/1000), buttons:["Cancel","Use Interval"],
-             defaultButton:"Use Interval", cancelButton:"Cancel"});
-        const text = String(choice.textReturned).trim();
-        if (!/^\d+(?:\.\d{1,3})?$/.test(text)) throw Error("Enter a sample interval in seconds, for example 1 or 2.5.");
-        const ms = Math.round(Number(text)*1000);
-        if (!Number.isFinite(ms) || ms < 1 || ms > 120000) throw Error("The interval must be between 0.001 and 120 seconds.");
-        return ms;
-    }
-    function chooseInterval(log, override) {
-        const recorded = number(log.metadata.interval_ms,"sample interval");
-        if (override !== null) return override;
-        if (recorded <= 0) throw Error("No recorded interval. Choose CSV with Custom Interval.");
-        const evidence = intervalEvidence(log);
-        if (!evidence || Math.abs(evidence.ms-recorded) <= 0.20*Math.max(evidence.ms,recorded)) return recorded;
-        const suggested = "Use " + evidence.ms/1000 + " s";
-        const result = ask("The meter reports " + recorded/1000 + " s per reading, but its stored charge and energy suggest " +
-            evidence.ms/1000 + " s. Choose the interval used when you recorded this session.",
-            ["Cancel","Use Meter Interval",suggested],suggested);
-        if (result === "Cancel") return null;
-        return result === suggested ? evidence.ms : recorded;
-    }
     // The native view receives data directly, independent of fallback list text.
     function rowInfo(item) {
         const intervals=Math.max(0,item.sample_count-1);
@@ -337,7 +288,7 @@ function run(argv) {
         } finally {close(out);close(err);}
     }
 
-    function read(device, selected, index, format, dest, intervalOverride) {
+    function read(device, selected, index, format, dest) {
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
@@ -397,11 +348,9 @@ function run(argv) {
             let result=data;
             let ms=null;
             if (format === "csv") {
-                progress.hide();
-                ms=chooseInterval(parsed,intervalOverride);
-                if(ms===null) return null;
+                ms=parsed.metadata.interval_ms;
                 progress.show("Converting readings to CSV…",0);
-                result=$(makeCsv(parsed,ms,(done,total)=>progress.show(
+                result=$(makeCsv(parsed,(done,total)=>progress.show(
                     "Converting "+done+" of "+total+" readings…",100*done/total))).dataUsingEncoding($.NSUTF8StringEncoding);
             }
             progress.show("Saving the file…",100);
@@ -446,9 +395,9 @@ function run(argv) {
                 const recordings = entries.map((item, i) =>
                     (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+(item.interval_ms>0 ? item.interval_ms/1000+" s" : "Unknown"));
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
-                const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
+                const formats=["Compatible CSV","Raw JSON"];
                 const records=entries.map(rowInfo);
-                let savedIndex=0, exportStatus="", selectedFormat=0;
+                let savedIndex=0, exportStatus="", selectedFormat=0, savedCSV="";
                 while (true) {
                     if (!recordings.length) {
                         const empty=picker("Saved Recordings",meterLabel+" has no saved recordings.",
@@ -460,11 +409,12 @@ function run(argv) {
                         " recordings. Choose one to export, or browse the meter’s read-only catalog.");
                     const choice=picker("Saved Recordings",meterLabel+"\n"+detail,
                         "Recording",recordings,savedIndex,["Export…","Browse Storage","Back to Devices"],"Back to Devices",
-                        {meter:meterLabel,formats,records,status:exportStatus,format:selectedFormat});
+                        {meter:meterLabel,formats,records,status:exportStatus,format:selectedFormat,savedCSV});
                     if (choice.action==="Quit") return;
                     if (choice.action==="Back to Devices") break;
                     if (Number.isInteger(choice.format) && formats[choice.format]) selectedFormat=choice.format;
                     exportStatus="";
+                    savedCSV="";
                     savedIndex=Math.max(0,choice.index);
                     if (choice.action==="Browse Storage") {if(storage(entries,meterLabel)==="Quit") return;continue;}
                     const index=choice.index, item=entries[index];
@@ -473,24 +423,21 @@ function run(argv) {
                     try {
                         const formatChoice=Number.isInteger(choice.format) && formats[choice.format] ?
                             {action:"Continue",index:choice.format} : picker("Export " + item.filename,
-                            "Compatible CSV uses the reported interval and checks it against the stored counters. Choose a custom interval to override it.",
+                            "Compatible CSV uses the interval saved on the meter. Raw JSON includes the original counters.",
                             "File format",formats,0,["Continue","Back"],"Back");
                         if (formatChoice.action!=="Continue"||!formats[formatChoice.index]) continue;
-                        const action=[formats[formatChoice.index]];
-                        const format=action[0]===formats[2]?"json":"csv";
-                        let override=null;
-                        if (action[0]===formats[1]) {
-                            try {override=customInterval(item.interval_ms);}
-                            catch (error) {if (error.errorNumber===-128) continue; throw error;}
-                        }
+                        const format=formatChoice.index===1?"json":"csv";
+                        if(format==="csv" && !(item.interval_ms>0))
+                            throw Error("The meter did not save a valid interval. Try Raw JSON.");
                         const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
                         let destination;
                         try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
                         catch (error) { if (error.errorNumber === -128) continue; throw error; }
-                        const saved = read(device, item, index, format, destination, override);
+                        const saved = read(device, item, index, format, destination);
                         // Avoid a second modal dialog after closing the progress panel.
                         // Return directly to the native recordings window with a status line.
                         if (saved) {
+                            if (format==="csv") savedCSV=String(destination);
                             const basename=String(destination).split("/").pop() || name;
                             const file=basename.length>56 ? basename.slice(0,40)+"…"+basename.slice(-13) : basename;
                             exportStatus="Saved "+saved.count.toLocaleString("en-US")+" readings to "+file+

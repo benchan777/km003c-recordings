@@ -16,7 +16,7 @@ Object.assign($,{
     NSUTF8StringEncoding:4,NSDataWritingWithoutOverwriting:2,
     NSAlert:{alloc:{get init(){let pop;return {
        set accessoryView(v){pop=v.pop;}, addButtonWithTitle(){return {};},
-       get runModal(){assert(!process.env.INLINE);pop.which=exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0);return 1000;}
+       get runModal(){assert(!process.env.INLINE);pop.which=exportCount===2?1:0;return 1000;}
     };}}},
     NSView:{alloc:{initWithFrame:()=>({addSubview(v){if(v.isPopup)this.pop=v;}})}},
     NSTextField:{alloc:{initWithFrame:()=>({})}},
@@ -25,7 +25,7 @@ Object.assign($,{
     NSMakeRect:(...a)=>a
 });
 const ui={
-    displayDialog(message,o){if(o.defaultButton==="Use Interval")return {textReturned:"1"};assert.fail("Unexpected modal after save or during normal export: "+message);},
+    displayDialog(message,o){assert.fail("Unexpected modal after save or during normal export: "+message);},
     chooseFileName(o){assert.equal(o.defaultName,names[exportCount]);return "/Users/test/Desktop/"+names[exportCount++];},
     doShellScript(cmd){
         const args=Array.from(cmd.matchAll(/'([^']*)'/g),a=>a[1]);
@@ -49,6 +49,8 @@ const ui={
             if(req.heading==="Power-Z Meters") action=count===4?"Quit":"List Recordings";
             else{
                 assert.equal(req.heading,"Saved Recordings");
+                assert.deepEqual(req.presentation.formats,["Compatible CSV","Raw JSON"]);
+                assert.equal(req.presentation.savedCSV,count===2?"/Users/test/Desktop/A02-converted.csv":"");
                 assert.equal(req.presentation.records[1].duration,"2h 8m 0s");
                 assert.equal(req.presentation.records[1].interval,"1 s");
                 assert.equal(req.presentation.records[1].readings,"7,681");
@@ -61,7 +63,7 @@ const ui={
                 assert.equal(req.initial,count===0?0:1);
                 index=1;action=count++<3?"Export…":"Back to Devices";
             }
-            const format=process.env.INLINE && action==="Export…"? (exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0)):undefined;
+            const format=process.env.INLINE && action==="Export…"? (exportCount===2?1:0):undefined;
             return JSON.stringify({action,index,format});
         }
         assert.fail("Unhandled shell: "+cmd);
@@ -96,5 +98,8 @@ assert.equal(csv.at(-1).split(",").at(-1),"7680000");
 assert.equal(csv.at(-1).split(",")[4],"21.333333");
 assert.equal(JSON.parse(files.get("/Users/test/Desktop/"+names[2])).samples.length,7681);
 console.log("Inline failure and retry verified. Two consecutive exports return to the full recordings list without a completion modal; CSV/Raw JSON contents verified.");
-assert.throws(()=>scope.makeCsv({metadata:selected,samples:samples.slice(1)},1000),/incomplete/);
-assert.throws(()=>scope.makeCsv({metadata:selected,samples:[samples[1],...samples.slice(1)]},1000),/out-of-order/);
+assert.throws(()=>scope.makeCsv({metadata:selected,samples:samples.slice(1)}),/incomplete/);
+assert.throws(()=>scope.makeCsv({metadata:selected,samples:[samples[1],...samples.slice(1)]}),/out-of-order/);
+
+assert.throws(()=>scope.makeCsv({metadata:{...selected,interval_ms:0},samples}),/valid interval/);
+assert.equal(scope.makeCsv({metadata:{...selected,interval_ms:10000},samples}).trim().split(",").at(-1),"76800000");
