@@ -71,3 +71,12 @@ reconstructed km003c-rs source. Both CSV options pass --for-csv while
 requesting JSON for conversion. The helper skips only the final charge and
 energy comparison for these exports. Raw JSON still checks both totals.
 The v1.4.2 inline error display and retry behavior remain in place.
+
+Version 1.4.4 reads the sample interval in seconds from the recording header
+at byte 0x11. The sample limit at 0x14 is a separate value. The recordings
+list shows seconds. Raw JSON keeps interval_ms in milliseconds and adds
+max_samples and completion_marker. Compatible CSV still checks for conflicting
+counter evidence, and CSV with Custom Interval still allows an override.
+
+If you exported a one-second log with 10,000 ms between CSV rows, re-export it
+using Compatible CSV. Files saved with the correct custom interval are fine.

@@ -115,7 +115,8 @@ pub(crate) fn captured_test_view() -> OfflineRecordingView {
         OfflineLog::from_bytes(
             LogMetadata {
                 filename_raw,
-                unknown_0x10: 0x0a45,
+                completion_marker: 0x45,
+                max_samples: 10_000,
                 sample_count: 3,
                 interval: Time::new::<millisecond>(10_000.0),
                 flags: 0,

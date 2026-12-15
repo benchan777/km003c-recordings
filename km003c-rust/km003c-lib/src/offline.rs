@@ -5,7 +5,9 @@ use uom::si::electric_current::microampere;
 use uom::si::electric_potential::microvolt;
 use uom::si::energy::microwatt_hour;
 use uom::si::f64::{ElectricCharge, ElectricCurrent, ElectricPotential, Energy, Power, Time};
-use uom::si::time::{millisecond, second};
+use uom::si::time::second;
+#[cfg(feature = "python")]
+use uom::si::time::millisecond;
 use zerocopy::byteorder::little_endian::{I32, U16, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
@@ -25,9 +27,10 @@ pub const OFFLINE_LOG_SAMPLE_SIZE: usize = 16;
 #[repr(C)]
 struct LogMetadataWire {
     filename: [u8; 16],
-    unknown_0x10: U16,
+    completion_marker: u8,  // 0x10
+    interval_seconds: u8,  // 0x11
     sample_count: U16,
-    interval_ms: U16,
+    max_samples: U16,       // 0x14
     flags: U16,
     recorded_duration_seconds: U32,
     final_charge_uah: I32,
@@ -45,7 +48,10 @@ struct LogMetadataWire {
 #[cfg_attr(feature = "python", pyo3::pyclass(skip_from_py_object))]
 pub struct LogMetadata {
     pub filename_raw: [u8; 16],
-    pub unknown_0x10: u16,
+    /// 0x45 when the meter has finished recording.
+    pub completion_marker: u8,
+    /// Configured sample limit, independent of the recording interval.
+    pub max_samples: u16,
     pub sample_count: u16,
     pub interval: Time,
     pub flags: u16,
@@ -71,9 +77,10 @@ impl LogMetadata {
 
         Ok(Self {
             filename_raw: wire.filename,
-            unknown_0x10: wire.unknown_0x10.get(),
+            completion_marker: wire.completion_marker,
+            max_samples: wire.max_samples.get(),
             sample_count: wire.sample_count.get(),
-            interval: Time::new::<millisecond>(f64::from(wire.interval_ms.get())),
+            interval: Time::new::<second>(f64::from(wire.interval_seconds)),
             flags: wire.flags.get(),
             recorded_duration: Time::new::<second>(f64::from(wire.recorded_duration_seconds.get())),
             final_charge: ElectricCharge::new::<microampere_hour>(f64::from(wire.final_charge_uah.get())),
@@ -122,6 +129,20 @@ impl LogMetadata {
         self.final_energy.get::<microwatt_hour>().round() as i32
     }
 
+    /// The meter stores whole seconds, including for intervals longer than 65 s.
+    pub fn interval_seconds(&self) -> u8 {
+        self.interval.get::<second>().round() as u8
+    }
+
+    pub fn interval_millis(&self) -> u32 {
+        u32::from(self.interval_seconds()) * 1000
+    }
+
+    /// Preserve the original two-byte field for consumers of older JSON exports.
+    pub fn legacy_word_0x10(&self) -> u16 {
+        u16::from_le_bytes([self.completion_marker, self.interval_seconds()])
+    }
+
     /// Duration implied by the sample count and interval.
     pub fn calculated_duration(&self) -> Time {
         self.interval * f64::from(self.sample_count.saturating_sub(1))
@@ -130,9 +151,10 @@ impl LogMetadata {
     pub fn to_bytes(&self) -> Vec<u8> {
         LogMetadataWire {
             filename: self.filename_raw,
-            unknown_0x10: U16::new(self.unknown_0x10),
+            completion_marker: self.completion_marker,
+            interval_seconds: self.interval_seconds(),
             sample_count: U16::new(self.sample_count),
-            interval_ms: U16::new(self.interval.get::<millisecond>().round() as u16),
+            max_samples: U16::new(self.max_samples),
             flags: U16::new(self.flags),
             recorded_duration_seconds: U32::new(self.recorded_duration.get::<second>().round() as u32),
             final_charge_uah: I32::new(self.final_charge_raw_uah()),
@@ -160,7 +182,7 @@ impl LogMetadata {
 
     #[getter]
     fn unknown_0x10(&self) -> u16 {
-        self.unknown_0x10
+        self.legacy_word_0x10()
     }
 
     #[getter]
@@ -424,7 +446,9 @@ mod tests {
         let metadata = LogMetadata::from_bytes(&bytes).unwrap();
 
         assert_eq!(metadata.filename().unwrap(), "A01.d");
-        assert_eq!(metadata.unknown_0x10, 0x0a45);
+        assert_eq!(metadata.legacy_word_0x10(), 0x0a45);
+        assert_eq!(metadata.completion_marker, 0x45);
+        assert_eq!(metadata.max_samples, 10_000);
         assert_eq!(metadata.sample_count, 521);
         assert_eq!(metadata.interval.get::<millisecond>(), 10_000.0);
         assert_eq!(metadata.flags, 0);
@@ -436,6 +460,25 @@ mod tests {
         assert_eq!(metadata.data_offset, 0);
         assert_eq!(metadata.reserved_tail, [0; 8]);
         assert_eq!(metadata.to_bytes(), bytes);
+    }
+
+    #[test]
+    fn interval_and_sample_limit_are_independent() {
+        // The original capture has 10 s AND a 10,000-row limit. Both
+        // interpretations coincidentally produce the same duration for it.
+        for seconds in [0u8, 1, 5, 10, 60, 120, 255] {
+            for limit in [1000u16, 10_000, 32_768, 65_535] {
+                let mut bytes = hex::decode(CAPTURED_METADATA).unwrap();
+                bytes[0x11] = seconds;
+                bytes[0x14..0x16].copy_from_slice(&limit.to_le_bytes());
+                let m = LogMetadata::from_bytes(&bytes).unwrap();
+                assert_eq!(m.interval_millis(), u32::from(seconds) * 1000);
+                assert_eq!(m.max_samples, limit);
+                assert_eq!(m.sample_count, 521);
+                assert_eq!(m.calculated_duration().get::<second>(), f64::from(seconds) * 520.0);
+                assert_eq!(m.to_bytes(), bytes);
+            }
+        }
     }
 
     #[test]

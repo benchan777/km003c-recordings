@@ -11,7 +11,7 @@ use km003c_lib::uom::si::electric_current::ampere;
 use km003c_lib::uom::si::electric_potential::volt;
 use km003c_lib::uom::si::energy::milliwatt_hour;
 use km003c_lib::uom::si::power::watt;
-use km003c_lib::uom::si::time::{millisecond, second};
+use km003c_lib::uom::si::time::second;
 use km003c_lib::{DeviceConfig, DeviceSelector, KM003C, LogMetadata, OfflineLog};
 use serde_json::json;
 
@@ -129,7 +129,7 @@ fn selection_matches(
 ) -> bool {
     name.is_none_or(|name| metadata.filename_lossy() == name)
         && samples.is_none_or(|count| u32::from(metadata.sample_count) == count)
-        && interval_ms.is_none_or(|ms| metadata.interval.get::<millisecond>() == ms as f64)
+        && interval_ms.is_none_or(|ms| u64::from(metadata.interval_millis()) == ms)
 }
 
 #[tokio::main]
@@ -221,11 +221,13 @@ fn metadata_json(metadata: &LogMetadata) -> serde_json::Value {
         "filename": metadata.filename_lossy(),
         "filename_raw": metadata.filename_raw,
         "sample_count": metadata.sample_count,
-        "interval_ms": metadata.interval.get::<millisecond>(),
+        "interval_ms": metadata.interval_millis(),
         "flags": metadata.flags,
         "recorded_duration_seconds": metadata.recorded_duration.get::<second>(),
         "calculated_duration_seconds": metadata.calculated_duration().get::<second>(),
-        "unknown_0x10": metadata.unknown_0x10,
+        "unknown_0x10": metadata.legacy_word_0x10(),
+        "completion_marker": metadata.completion_marker,
+        "max_samples": metadata.max_samples,
         "final_charge_uah": metadata.final_charge_raw_uah(),
         "final_energy_uwh": metadata.final_energy_raw_uwh(),
         "data_offset": metadata.data_offset,
@@ -240,7 +242,7 @@ fn print_metadata(metadata: &LogMetadata, as_json: bool) -> Result<(), Box<dyn E
     } else {
         println!("Filename:            {}", metadata.filename_lossy());
         println!("Samples:             {}", metadata.sample_count);
-        println!("Interval:            {} ms", metadata.interval.get::<millisecond>());
+        println!("Interval:            {} ms", metadata.interval_millis());
         println!("Recorded duration:   {} s", metadata.recorded_duration.get::<second>());
         println!(
             "Calculated duration: {} s",
@@ -248,7 +250,7 @@ fn print_metadata(metadata: &LogMetadata, as_json: bool) -> Result<(), Box<dyn E
         );
         println!("Data size:           {} bytes", metadata.data_size());
         println!("Flags:               0x{:04x}", metadata.flags);
-        println!("Unknown field 0x10:  0x{:04x}", metadata.unknown_0x10);
+        println!("Sample limit:        {}", metadata.max_samples);
         println!("Final charge:        {} µAh", metadata.final_charge_raw_uah());
         println!("Final energy:        {} µWh", metadata.final_energy_raw_uwh());
         println!("Data offset:         0x{:08x}", metadata.data_offset);
@@ -365,9 +367,10 @@ mod tests {
         filename_raw[..filename.len()].copy_from_slice(filename);
         LogMetadata {
             filename_raw,
-            unknown_0x10: 0,
+            completion_marker: 0x45,
+            max_samples: 10_000,
             sample_count: 0,
-            interval: Time::new::<millisecond>(1_000.0),
+            interval: Time::new::<second>(1.0),
             flags: 0,
             recorded_duration: Time::new::<second>(0.0),
             final_charge: km003c_lib::uom::si::f64::ElectricCharge::new::<microampere_hour>(0.0),
@@ -422,6 +425,27 @@ mod tests {
         assert!(!selection_matches(&entry, Some("A01.d"), Some(7681), Some(1000)));
         assert!(!selection_matches(&entry, Some("A02.d"), Some(7680), Some(1000)));
         assert!(!selection_matches(&entry, Some("A02.d"), Some(7681), Some(5000)));
+    }
+
+    #[test]
+    fn mac_catalog_selection_and_json_use_recorded_seconds() {
+        for seconds in [1u8, 5, 10, 120] {
+            let mut wire = metadata(b"A02.d").to_bytes();
+            wire[0x11] = seconds;
+            wire[0x12..0x14].copy_from_slice(&2u16.to_le_bytes());
+            wire[0x14..0x16].copy_from_slice(&10_000u16.to_le_bytes());
+            let m = LogMetadata::from_bytes(&wire).unwrap();
+            let ms = u64::from(seconds) * 1000;
+            assert_eq!(metadata_json(&m)["interval_ms"], ms);
+            assert!(selection_matches(&m, Some("A02.d"), Some(2), Some(ms)));
+            let log = OfflineLog::from_bytes(m, &[0; 32]).unwrap();
+            let mut bytes = Vec::new();
+            write_json(&mut bytes, &log).unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["metadata"]["interval_ms"], ms);
+            assert_eq!(json["metadata"]["max_samples"], 10_000);
+            assert_eq!(json["samples"][1]["elapsed_seconds"], f64::from(seconds));
+        }
     }
 
     #[test]

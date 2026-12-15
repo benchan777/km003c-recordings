@@ -206,6 +206,7 @@ function run(argv) {
     function chooseInterval(log, override) {
         const recorded = number(log.metadata.interval_ms,"sample interval");
         if (override !== null) return override;
+        if (recorded <= 0) throw Error("No recorded interval. Choose CSV with Custom Interval.");
         const evidence = intervalEvidence(log);
         if (!evidence || Math.abs(evidence.ms-recorded) <= 0.20*Math.max(evidence.ms,recorded)) return recorded;
         const suggested = "Use " + evidence.ms/1000 + " s";
@@ -427,7 +428,7 @@ function run(argv) {
             try {
                 const entries = catalog(device);
                 const recordings = entries.map((item, i) =>
-                    (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
+                    (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+(item.interval_ms>0 ? item.interval_ms/1000+" s" : "Unknown"));
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
                 let savedIndex=0, exportStatus="";
                 while (true) {

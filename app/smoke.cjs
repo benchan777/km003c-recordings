@@ -49,7 +49,7 @@ const ui={
             if(req.heading==="Power-Z Meters") action=count===4?"Quit":"List Recordings";
             else{
                 assert.equal(req.heading,"Saved Recordings");
-                assert.equal(req.rows.length,2);assert(req.rows[1].includes("A02.d"));
+                assert.equal(req.rows.length,2);assert(req.rows[1].includes("A02.d"));assert(req.rows[1].endsWith("1 s"));
                 if(count===1) assert.match(req.detail,/Export failed for A02.d.*USB disconnected/);
                 if(count===2) assert.match(req.detail,/Saved 7,681 readings to A02-converted\.csv \(1 s per reading\)\./);
                 if(count===3) assert.match(req.detail,/Saved 7,681 readings to A02-raw\.json\./);

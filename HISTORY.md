@@ -100,3 +100,12 @@ Connect a KM003C over USB-C, browse saved recordings and export compatible CSV o
 - Source archive · reconstructed Rust lineage
 - `KM003C-Android-1.0.0.apk`
 - SHA-256 `e2de1dbcae659f1328752ab2b17fa23674df48baf58a1a547ed773d1708a838f`
+
+## Mac 1.4.4 · Corrected sample timing
+
+Fixed a mix-up between the sample limit and recording interval that could show 1-second readings as 10 seconds apart. Re-export affected recordings to correct their timestamps and totals.
+
+- Build 11 · `mac-v1.4.4`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Offline-Recordings-Mac-v1.4.4.zip`
+- SHA-256 `0486875629ffa197d694430b390741d434943b99841d08275da987ccbececc39`
