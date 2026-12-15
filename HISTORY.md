@@ -55,3 +55,12 @@ Moved Refresh and Browse Storage out of the selection lists and into separate bu
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.3.zip`
 - SHA-256 `3dbe8860fe3012c0c9425afe815824db47e5f624aae47e3f004d07f8580d24f7`
+
+## Mac 1.4 · Resizable recording tables
+
+Added scrollable tables and resizable windows. If the meter reorders recordings, export finds the file by name and asks before using changed readings or timing.
+
+- Build 7 · `mac-v1.4`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.4.zip`
+- SHA-256 `ddf269b3261e6f2bf6143ef3acbd100848f6581f522c3cb5feb53523b0dbcfb8`

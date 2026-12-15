@@ -44,3 +44,9 @@ The app icon uses the POWER-Z logo for identification. This is an
 unofficial utility and is not affiliated with ChargerLAB or POWER-Z.
 
 Logo source: https://www.power-z.com/ (site icon).
+
+Version 1.4 shows the meter and recording catalogs in resizable, scrollable
+Mac windows with close, minimize, and fullscreen controls. Refresh, export,
+and storage are separate buttons. When the meter reorders its catalog, export
+refreshes it and finds the selected file by name. If its metadata changed,
+the app asks before exporting the newer snapshot.

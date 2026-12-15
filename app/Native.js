@@ -96,6 +96,27 @@ function run(argv) {
                 defaultItems:[items[initial] || items[0]],okButtonName:buttons[0],cancelButtonName:back});
             return pick && pick.length ? {action,index:items.indexOf(pick[0])} : {action:back,index:-1};
         };
+        if (["Power-Z Meters","Saved Recordings","Meter Storage"].includes(heading)) {
+            let temp = "";
+            try {
+                temp=shell(["/usr/bin/mktemp","-d","/tmp/km003c-picker.XXXXXXXX"]).trim();
+                const request={heading,detail,label,rows:items,initial,buttons,back,
+                    icon:String(cli).replace(/\/[^/]+$/,"/../Resources/AppIcon.icns")};
+                const path=temp+"/picker.json";
+                if (!$(JSON.stringify(request)).dataUsingEncoding($.NSUTF8StringEncoding)
+                     .writeToFileOptionsError(path,$.NSDataWritingWithoutOverwriting,null))
+                    throw Error("Could not prepare the recording list.");
+                const executable=String(cli).replace(/\/[^/]+$/,"/recordings-ui");
+                const picked=JSON.parse(shell([executable,path]));
+                if (!buttons.includes(picked.action)||!Number.isInteger(picked.index)||
+                    picked.index < -1 || picked.index >= Math.max(1,items.length))
+                    throw Error("The recording window returned an invalid selection.");
+                return picked;
+            } catch (_) {return fallback();}
+            finally {
+                try {if(temp) $.NSFileManager.defaultManager.removeItemAtPathError(temp,null);} catch (_) {}
+            }
+        }
         let alert, dropdown;
         try {
             alert=$.NSAlert.alloc.init;
@@ -283,26 +304,53 @@ function run(argv) {
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
         const progress=progressWindow();
         try {
-            let path = "";
-            for (let attempt = 0; attempt < 2; attempt++) {
-                path = temp + "/capture-" + attempt + ".json";
-                progress.show(attempt?"Retrying USB download…":"Downloading "+selected.sample_count+" readings over USB…",null);
+            let path="", current=selected, slot=index, retriedTimeout=false, refreshed=false;
+            for (let attempt=0; attempt<3; attempt++) {
+                path=temp+"/capture-"+attempt+".json";
+                const label=retriedTimeout&&!refreshed?"Retrying USB download…":"Downloading "+current.sample_count+" readings over USB…";
+                progress.show(label,null);
                 try {
-                    downloadWithProgress(route(device).concat(["download", "--index", index, "--format", "json", "--output", path,
-                        "--expected-name=" + selected.filename, "--expected-samples=" + selected.sample_count,
-                        "--expected-interval=" + selected.interval_ms]), temp, attempt, progress);
+                    downloadWithProgress(route(device).concat(["download","--index",slot,"--format","json","--output",path,
+                        "--expected-name="+current.filename,"--expected-samples="+current.sample_count,
+                        "--expected-interval="+current.interval_ms]), temp, attempt, progress);
                     break;
-                } catch (e) {
-                    if (attempt || !/time\s*out|timed\s*out|elapsed\(/i.test(String(e.message || e))) throw e;
-                    shell(["/bin/sleep", "1"]);
+                } catch(e) {
+                    const message=String(e.message||e);
+                    if (attempt>=2) throw e;
+                    if (!refreshed && /selected recording (?:changed|is no longer in the list)/i.test(message)) {
+                        refreshed=true;
+                        progress.show("Refreshing the recording list…",null);
+                        const fresh=catalog(device);
+                        const matches=[];
+                        fresh.forEach((row,i)=>{if(row.filename===selected.filename)matches.push(i);});
+                        if (matches.length!==1) throw Error("The meter no longer lists a unique recording named "+selected.filename+
+                            ". Go back to the meter list and choose the recording again.");
+                        const next=fresh[matches[0]];
+                        if (!same(current,next)) {
+                            progress.hide();
+                            const answer=ask(current.filename+" changed from "+current.sample_count+" to "+next.sample_count+
+                                " readings (reported interval "+current.interval_ms/1000+" s → "+next.interval_ms/1000+" s). "+
+                                "Export the latest version of this recording?",["Cancel","Export Updated Recording"],"Export Updated Recording");
+                            if(answer!=="Export Updated Recording")return null;
+                        }
+                        current=next;
+                        slot=matches[0];
+                        continue;
+                    }
+                    if (!retriedTimeout && /time\s*out|timed\s*out|elapsed\(/i.test(message)) {
+                        retriedTimeout=true;
+                        shell(["/bin/sleep","1"]);
+                        continue;
+                    }
+                    throw e;
                 }
             }
             const data = $.NSData.dataWithContentsOfFile(path);
             if (!data || !data.length || data.length > 16777216) throw Error("No usable recording was downloaded.");
             const original = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
             const parsed = JSON.parse(original);
-            if (!same(parsed.metadata, selected) || !Array.isArray(parsed.samples) ||
-                parsed.samples.length !== selected.sample_count || !parsed.samples.length)
+            if (!same(parsed.metadata, current) || !Array.isArray(parsed.samples) ||
+                parsed.samples.length !== current.sample_count || !parsed.samples.length)
                 throw Error("The recording changed or the transfer was incomplete.");
             let result=data;
             let ms=null;
