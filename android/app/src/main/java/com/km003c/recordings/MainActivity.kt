@@ -12,7 +12,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -26,9 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.*
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MeterModel>()
@@ -69,6 +66,7 @@ private val Mint=Color(0xff76efd1)
 private val Muted=Color(0xffbcd4d2)
 private fun seconds(ms:Int)=ms.toBigDecimal().movePointLeft(3).stripTrailingZeros().toPlainString()
 private fun duration(r:Recording):String {
+    if(r.ms<=0)return "Unknown duration"
     val s=(r.count-1).coerceAtLeast(0).toLong()*r.ms/1000
     return if(s>=3600)"${s/3600}h ${s%3600/60}m" else if(s>=60)"${s/60}m ${s%60}s" else "${s}s"
 }
@@ -198,7 +196,7 @@ private fun duration(r:Recording):String {
                             Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                                 Column(Modifier.weight(1f)){
                                     Text(r.name,fontSize=18.sp,fontWeight=FontWeight.Bold)
-                                    Text("${r.count} readings  ·  ${seconds(r.ms)} s interval",fontSize=14.sp,color=colors.onSurfaceVariant)
+                                    Text("${r.count} readings  ·  "+if(r.ms>0)"${seconds(r.ms)} s interval" else "Unknown interval",fontSize=14.sp,color=colors.onSurfaceVariant)
                                 }
                                 Text(duration(r),fontSize=14.sp,color=colors.primary)
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"Export",tint=colors.primary)
@@ -215,37 +213,28 @@ private fun duration(r:Recording):String {
             }
         }
     }
-    choice?.let{ r->ExportSheet(r,{choice=null}){raw,ms->choice=null;vm.export(r,raw,ms)} }
-    vm.decision?.let{d->
-        AlertDialog(onDismissRequest={vm.decision=null},title={Text("Check sample interval")},
-            text={Text("The meter reports ${seconds(d.recording.ms)} s, but the stored counters suggest ${seconds(d.suggested)} s. This affects time, Wh and Ah. Choose the interval you recorded with.")},
-            confirmButton={TextButton(onClick={vm.resolve(d.suggested)}){Text("Use ${seconds(d.suggested)} s")}},
-            dismissButton={TextButton(onClick={vm.resolve(d.recording.ms)}){Text("Keep ${seconds(d.recording.ms)} s")}})
-    }
+    choice?.let{ r->ExportSheet(r,{choice=null}){raw->choice=null;vm.export(r,raw)} }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun ExportSheet(r:Recording,close:()->Unit,save:(Boolean,Int?)->Unit){
+@Composable private fun ExportSheet(r:Recording,close:()->Unit,save:(Boolean)->Unit){
     var mode by remember{mutableIntStateOf(if(r.ms>0)0 else 1)}
-    var input by remember{ mutableStateOf(seconds(r.ms)) }
-    val ms=runCatching{input.trim().replace(',','.').toBigDecimal().movePointRight(3).intValueExact()}.getOrNull()?.takeIf{it in 1..120000}
     ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(22.dp,0.dp,22.dp,26.dp)){
             Text("Export ${r.name}",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
             Text("${r.count} readings  ·  ${duration(r)}",modifier=Modifier.padding(vertical=8.dp))
-            val formats=listOf("Compatible CSV" to "Use the reported ${seconds(r.ms)} s interval",
-                "CSV with custom interval" to "Set the seconds between readings",
+            val formats=listOf("Compatible CSV" to if(r.ms>0)"Use the recorded ${seconds(r.ms)} s interval" else "Unavailable because the meter did not save an interval",
                 "Raw JSON" to "Preserve the meter’s original counters")
             formats.forEachIndexed{i,f->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if(mode==i)MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .clickable(role=Role.RadioButton){mode=i}.padding(12.dp,14.dp),verticalAlignment=Alignment.CenterVertically){
-                    RadioButton(mode==i,onClick=null)
+                    .clickable(enabled=i==1 || r.ms>0,role=Role.RadioButton){mode=i}.padding(12.dp,14.dp),verticalAlignment=Alignment.CenterVertically){
+                    RadioButton(mode==i,onClick=null,enabled=i==1 || r.ms>0)
                     Column(Modifier.padding(start=14.dp)){Text(f.first,fontWeight=FontWeight.SemiBold);Text(f.second,fontSize=14.sp)}
                 }
-                if(i==1 && mode==1) OutlinedTextField(input,{if(it.length<=8)input=it},modifier=Modifier.fillMaxWidth(),label={Text("Interval in seconds")},singleLine=true,isError=ms==null,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),supportingText={Text("0.001 to 120 seconds")})
             }
-            Text(if(mode==2)"Raw JSON checks the meter’s final totals." else "CSV calculates Wh and Ah from each reading without averaging.",modifier=Modifier.padding(vertical=16.dp),style=MaterialTheme.typography.bodyMedium)
-            Button(onClick={save(mode==2,if(mode==1)ms else null)},enabled=when(mode){0->r.ms>0;1->ms!=null;else->true},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){ Text("Save to Downloads") }
+            Text(if(mode==1)"Raw JSON checks the meter’s final totals." else "CSV calculates Wh and Ah from each reading without averaging.",modifier=Modifier.padding(vertical=16.dp),style=MaterialTheme.typography.bodyMedium)
+            Button(onClick={save(mode==1)},enabled=mode==1 || r.ms>0,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){ Text("Save to Downloads") }
         }
     }
 }

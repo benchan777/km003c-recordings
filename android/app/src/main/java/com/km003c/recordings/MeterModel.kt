@@ -26,7 +26,6 @@ object Bridge {
 
 data class Recording(val name:String,val count:Int,val ms:Int,val key:String)
 data class Saved(val name:String,val uri:Uri,val mime:String)
-data class Decision(val recording:Recording,val samples:Samples,val suggested:Int)
 
 class MeterModel(private val app:Application): AndroidViewModel(app) {
     private val usb=app.getSystemService(UsbManager::class.java)
@@ -38,7 +37,6 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
     var progress by mutableFloatStateOf(0f); private set
     var problem by mutableStateOf<String?>(null)
     var last by mutableStateOf<Saved?>(null)
-    var decision by mutableStateOf<Decision?>(null)
     var graph by mutableStateOf<GraphData?>(null); private set
     fun closeGraph() { graph=null }
     fun openGraph(uri:Uri, filename:String?=null)=runTask("Opening CSV…"){
@@ -94,7 +92,7 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
             if(!changed && !refresh) return
             if(next==null){
                 if(refresh) problem="No KM003C found. Check the cable and use the HID/PC port."
-            } else if(allowed && status==null && decision==null) load(next)
+            } else if(allowed && status==null) load(next)
             else if(!allowed && refresh) {
                 awaiting=next.deviceName
                 val pi=PendingIntent.getBroadcast(app,0,Intent(permission).setPackage(app.packageName),
@@ -120,7 +118,7 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
             } finally {
                 status=null
                 progress=0f
-                if(start!=generation && granted && decision==null)sync(true)
+                if(start!=generation && granted)sync(true)
             }
         }
     }
@@ -153,7 +151,7 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
             Recording(m.getString("name"),m.getInt("count"),m.getInt("ms"),m.getString("key"))
         }
     }
-    fun export(r:Recording,raw:Boolean,override:Int?){
+    fun export(r:Recording,raw:Boolean){
         val d=meter ?:return
         if(entries?.contains(r)!=true || !granted) {problem="Refresh the recording list and try again.";return}
         runTask("Downloading ${r.name}…"){
@@ -164,23 +162,16 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
                 last=withContext(Dispatchers.IO){ save(r,true){it.write(bytes)} }
             } else {
                 val s=Samples(bytes,r.count)
-                val hint=if(override==null)withContext(Dispatchers.Default){s.suggestedMs()} else null
-                if(hint!=null && hint!=r.ms) decision=Decision(r,s,hint)
-                else convert(r,s,override ?: r.ms)
+                convert(r,s)
             }
         }
     }
-    fun resolve(ms:Int){
-        val c=decision ?:return
-        decision=null
-        runTask("Converting CSV…"){convert(c.recording,c.samples,ms)}
-    }
-    private suspend fun convert(r:Recording,s:Samples,ms:Int){
+    private suspend fun convert(r:Recording,s:Samples){
         status="Converting ${r.count} readings…"
         last=withContext(Dispatchers.IO) {
             save(r,false){stream->
                 val writer=stream.bufferedWriter()
-                s.write(writer,ms){p->viewModelScope.launch { if(status!=null)progress=p }}
+                s.write(writer,r.ms){p->viewModelScope.launch { if(status!=null)progress=p }}
                 writer.flush()
             }
         }

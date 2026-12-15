@@ -136,3 +136,12 @@ Open a saved CSV or view a graph after export. Drag to inspect exact readings, p
 - Source archive · reconstructed Rust lineage
 - `KM003C-Android-1.1.0.apk`
 - SHA-256 `c8baa92d2876a7b5300e00f974069054e0fa628bd05223adf4874e2a7c70b87f`
+
+## Android 1.1.1 · Automatic recording intervals
+
+Removed the custom interval option. CSV timestamps and running totals use the interval saved by the meter.
+
+- Build 4 · `android-v1.1.1`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.1.1.apk`
+- SHA-256 `b347800ee19e46f8de4d4587c02781c492e607ebe36cefcda350184f55aee543`
