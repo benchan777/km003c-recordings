@@ -380,7 +380,14 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
         }
         runTask("Downloading " + r.name + "…") {
             last = null
-            val monitor = MeterTransfer(r.name)
+            val monitor = MeterTransfer(r.name).apply {
+                title = when {
+                    view && raw -> "Opening raw graph"
+                    view -> "Opening graph"
+                    raw -> "Exporting raw JSON"
+                    else -> "Exporting CSV"
+                }
+            }
             transfer = monitor
             val bytes =
                 try {

@@ -1,7 +1,10 @@
 package com.km003c.recordings
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,8 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.semantics.heading
@@ -35,43 +36,60 @@ internal fun storageSize(bytes: Long, locale: Locale = Locale.getDefault()): Str
 }
 
 @Composable
+internal fun BackPanel(back: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    var fraction by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled) { events ->
+        try {
+            events.collect { fraction = it.progress }
+            back()
+        } catch (_: CancellationException) {
+            fraction = 0f
+        }
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        scaleX = 1f - fraction * .07f
+        scaleY = scaleX
+        alpha = 1f - fraction * .25f
+        shape = RoundedCornerShape((fraction * 28).dp)
+        clip = fraction > 0f
+    }) { content() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun DetailPage(
     title: String,
     back: () -> Unit,
     backLabel: String = "Back to recordings",
     items: LazyListScope.() -> Unit,
 ) {
-    BackHandler(onBack = back)
-    Surface(
-        Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(
-                Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+    BackPanel(back) {
+        Surface(
+            Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TopAppBar(
+                    title = { Text(title, fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) } },
+                    modifier = Modifier.widthIn(max = 620.dp),
+                    windowInsets = WindowInsets(0),
+                )
+                LazyColumn(
+                    modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                    contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = items,
                 )
             }
-            LazyColumn(
-                modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
-                contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                content = items,
-            )
         }
     }
 }
 
 @Composable
 private fun Details(title: String, vararg rows: Pair<String, String>) {
-    Surface(shape = RoundedCornerShape(20.dp)) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             Modifier.fillMaxWidth().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

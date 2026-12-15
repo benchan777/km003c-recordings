@@ -136,7 +136,7 @@ private fun RowScope.Tile(
                 fontSize = with(density) { textSize.dp.toSp() },
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = with(density) { (textSize + 3).dp.toSp() },
-                color = if (on) Color.White else Pale,
+                color = if (on) m.tint else Pale,
                 maxLines = 1,
             )
         }
@@ -154,7 +154,15 @@ fun GraphViewer(
     openCsv: (() -> Unit)? = null,
     close: () -> Unit,
 ) {
-    BackHandler { if (!saving) close() }
+    val haptics = androidx.compose.ui.platform.LocalView.current
+    var lastTick by remember { mutableLongStateOf(0L) }
+    fun tick() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastTick > 80) {
+            haptics.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            lastTick = now
+        }
+    }
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     var mask by
@@ -169,6 +177,10 @@ fun GraphViewer(
         }
     var window by rememberSaveable(data, stateSaver = windowSaver) { mutableStateOf(data.full) }
     var fullRange by rememberSaveable(data) { mutableStateOf(data.rawMeter && data.resets.isNotEmpty()) }
+    fun inspect(index: Int) {
+        if (index != selected) tick()
+        selected = index
+    }
     val point = data.rows[selected]
     val visible = remember(data, window) { data.visible(window) }
     val fullBands = data.allBands
@@ -286,7 +298,8 @@ fun GraphViewer(
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    BackHandler(enabled = saving && !editing) {}
+    BackPanel(close, enabled = !saving && !editing) {
         Surface(if (editing) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize(), color = Night, contentColor = PaleText) {
             BoxWithConstraints(Modifier.safeDrawingPadding().fillMaxSize()) {
                 val wide = maxWidth >= 660.dp
@@ -338,13 +351,13 @@ fun GraphViewer(
                         if (save != null)
                             TextButton(
                                 onClick = save,
+                                colors = ButtonDefaults.textButtonColors(containerColor = Trace, contentColor = Night),
                                 enabled = !saving,
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
                                     if (saving) "Busy…"
                                     else if (saved != null) "Saved ✓" else "Save CSV",
-                                    color = Trace,
                                     maxLines = 1,
                                 )
                             }
@@ -394,8 +407,8 @@ fun GraphViewer(
                                     point,
                                     mask.shows(m),
                                     compact,
-                                    { switch(m, false) },
-                                    { switch(m, true) },
+                                    { tick(); switch(m, false) },
+                                    { tick(); switch(m, true) },
                                 )
                             }
                         }
@@ -416,10 +429,10 @@ fun GraphViewer(
                         Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                             divisions = plotDivisions(it.height.toFloat(), density.density)
                         },
-                        { selected = it },
+                        { inspect(it) },
                         ::change,
                     )
-                    Timeline(data, fullBands, mask, window, selected, ::change) { selected = it }
+                    Timeline(data, fullBands, mask, window, selected, ::change) { inspect(it) }
                     Row(
                         Modifier.height(if (compact) 37.dp else 48.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

@@ -1,4 +1,5 @@
 <resources>
+    <color name="icon_bg">#103336</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#102C2D</item>
         <item name="android:windowNoTitle">true</item>

@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.0.0",
+            20,
+            "A new look for Android",
+            "The recordings screen follows your system colors. Tap a recording for graphs and exports. The dark viewer adds touch feedback and a Y-axis bottom sheet. Share from the save notification or the menu.",
+        ),
+        Release(
             "1.11.0",
             19,
             "Compact graph controls",

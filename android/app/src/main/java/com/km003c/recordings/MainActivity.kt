@@ -18,12 +18,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.Crossfade
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 
@@ -34,29 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(
-                colorScheme =
-                    if (isSystemInDarkTheme())
-                        darkColorScheme(
-                            background = Color(0xff0d1619),
-                            surface = Color(0xff182529),
-                            onSurface = Color(0xffe6f1ee),
-                            primary = Mint,
-                            onPrimary = Deep,
-                            onSurfaceVariant = Color(0xffadbebd),
-                            primaryContainer = Color(0xff17413f),
-                        )
-                    else
-                        lightColorScheme(
-                            background = Color(0xfff1f5f4),
-                            surface = Color.White,
-                            onSurface = Color(0xff13292b),
-                            onSurfaceVariant = Color(0xff506466),
-                            primary = Color(0xff00695f),
-                            onPrimary = Color.White,
-                            primaryContainer = Color(0xffd5f4e9),
-                        )
-            ) {
+            MeterTheme(dark = model.graph != null || isSystemInDarkTheme()) {
                 val list = rememberLazyListState()
                 val graph = model.graph
                 val lightUi = !isSystemInDarkTheme() && graph == null
@@ -96,44 +73,46 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (graph != null)
-                    key(graph) {
-                        var destination by
-                            androidx.compose.runtime.saveable.rememberSaveable {
-                                mutableStateOf(false)
-                            }
-                        if (destination)
-                            GraphDestination({ destination = false }) { custom ->
-                                destination = false
-                                model.saveGraph(custom)
-                            }
-                        GraphViewer(
-                            graph,
-                            save = if (model.preview != null) ({ destination = true }) else null,
-                            saved = if (model.preview != null) model.last?.location else null,
-                            saving = model.status != null || pending != null,
-                            status = model.status,
-                            error = model.problem,
-                            openCsv = openCsv,
-                            close = model::closeGraph,
-                        )
-                    }
-                else
-                    Home(model, list, openCsv) { saved ->
-                        try {
-                            val send =
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = saved.mime
-                                    putExtra(Intent.EXTRA_STREAM, saved.uri)
-                                    clipData =
-                                        ClipData.newUri(contentResolver, saved.name, saved.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Crossfade(graph, label = "Recording viewer") { active ->
+                    if (active != null)
+                        key(active) {
+                            var destination by
+                                androidx.compose.runtime.saveable.rememberSaveable {
+                                    mutableStateOf(false)
                                 }
-                            startActivity(Intent.createChooser(send, "Share recording"))
-                        } catch (e: Exception) {
-                            model.problem = "Open the saved file in Files to share your export."
+                            if (destination)
+                                GraphDestination({ destination = false }) { custom ->
+                                    destination = false
+                                    model.saveGraph(custom)
+                                }
+                            GraphViewer(
+                                active,
+                                save = if (model.preview != null) ({ destination = true }) else null,
+                                saved = if (model.preview != null) model.last?.location else null,
+                                saving = model.status != null || pending != null,
+                                status = model.status,
+                                error = model.problem,
+                                openCsv = openCsv,
+                                close = model::closeGraph,
+                            )
                         }
-                    }
+                    else
+                        Home(model, list, openCsv) { saved ->
+                            try {
+                                val send =
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = saved.mime
+                                        putExtra(Intent.EXTRA_STREAM, saved.uri)
+                                        clipData =
+                                            ClipData.newUri(contentResolver, saved.name, saved.uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                startActivity(Intent.createChooser(send, "Share recording"))
+                            } catch (e: Exception) {
+                                model.problem = "Open the saved file in Files to share your export."
+                            }
+                        }
+                }
             }
         }
     }
@@ -159,13 +138,12 @@ internal fun seconds(ms: Int) =
 private fun duration(r: Recording): String {
     if (r.ms <= 0) return "Unknown duration"
     val s = (r.count - 1).coerceAtLeast(0).toLong() * r.ms / 1000
-    return if (s >= 3600) "${s/3600}h ${s%3600/60}m"
-    else if (s >= 60) "${s/60}m ${s%60}s" else "${s}s"
+    return graphDuration(s)
 }
 
 @Composable
 private fun MeterGraphic() {
-    Canvas(Modifier.width(122.dp).height(95.dp)) {
+    Canvas(Modifier.width(99.dp).height(77.dp)) {
         val k = size.width / 122
         fun pt(x: Int, y: Int) = Offset(x * k, y * k)
         fun rect(x: Int, y: Int, w: Int, h: Int, r: Int, tint: Color) {
@@ -205,410 +183,266 @@ private fun MeterGraphic() {
 }
 
 @Composable
+internal fun MeterTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = true, content: @Composable () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val palette = when {
+        dynamic && android.os.Build.VERSION.SDK_INT >= 31 ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> darkColorScheme(
+            primary = Mint, onPrimary = Deep, primaryContainer = Color(0xff19423f),
+            onPrimaryContainer = Color(0xffd5fff2), background = Color(0xff101817),
+            surface = Color(0xff101817), surfaceContainer = Color(0xff202c29),
+            surfaceContainerLow = Color(0xff1c2624), surfaceContainerHigh = Color(0xff283330),
+            onSurface = Color(0xffe6f1ee), onSurfaceVariant = Color(0xffbecdc8),
+            secondaryContainer = Color(0xff314d45), onSecondaryContainer = Color(0xffccf8e9),
+        )
+        else -> lightColorScheme(
+            primary = Color(0xff00665a), onPrimary = Color.White,
+            primaryContainer = Color(0xffd4f5e5), onPrimaryContainer = Color(0xff073930),
+            background = Color(0xfff5f9f6), surface = Color(0xfff5f9f6),
+            surfaceContainerLow = Color.White, surfaceContainer = Color(0xffebf2ed),
+            surfaceContainerHigh = Color(0xffe5eee8), onSurface = Color(0xff14221e),
+            onSurfaceVariant = Color(0xff46554f), secondaryContainer = Color(0xffbcf4d9),
+            onSecondaryContainer = Color(0xff063b2e),
+        )
+    }
+    MaterialTheme(colorScheme = palette, content = content)
+}
+
+private fun countText(r: Recording) = java.text.NumberFormat.getIntegerInstance().format(r.count) +
+    if (r.count == 1) " reading" else " readings"
+
+@Composable
 private fun Home(vm: MeterModel, list: LazyListState, openCsv: () -> Unit, share: (Saved) -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val busy = vm.status != null || vm.pendingSave != null
     val view = LocalView.current
     DisposableEffect(busy) {
         view.keepScreenOn = busy
         onDispose { view.keepScreenOn = false }
     }
-    var choice by remember(vm.meter, vm.entries) { mutableStateOf<Recording?>(null) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    val details = vm.entries
+    val rows = vm.entries
     if (page == "about") {
         About(vm.meter != null, vm.granted, vm.serial) { page = "" }
         return
     }
-    if (page == "storage" && details != null) {
-        BrowseStorage(details) { page = "" }
+    if (page == "storage" && rows != null) {
+        BrowseStorage(rows) { page = "" }
         return
     }
-    LaunchedEffect(details) { if (details == null && page == "storage") page = "" }
+    LaunchedEffect(rows) { if (rows == null && page == "storage") page = "" }
     vm.change?.let { ConfirmChange(it, vm::resolveChange) }
-    val ready = vm.granted
-    val connected = vm.meter != null
-    val rows = vm.entries
-    LaunchedEffect(vm.problem, vm.last) {
-        if (vm.problem != null || vm.last != null) list.scrollToItem(0)
-    }
     vm.transfer?.let { TransferDialog(it) }
-    Surface(
-        color = colors.background,
-        contentColor = colors.onSurface,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = list,
-                modifier = Modifier.widthIn(max = 620.dp).fillMaxHeight(),
-                contentPadding = PaddingValues(20.dp, 18.dp, 20.dp, 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "POWER-Z",
-                                letterSpacing = 2.sp,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.primary,
-                            )
-                            Text(
-                                "Recordings",
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        IconButton(onClick = { page = "about" }, enabled = !busy) {
-                            Icon(Icons.Default.Info, "About")
-                        }
-                        IconButton(onClick = { vm.sync(true) }, enabled = !busy) {
-                            Icon(Icons.Default.Refresh, "Refresh")
+    var choice by remember(vm.meter, rows) { mutableStateOf<Recording?>(null) }
+    val messages = remember { SnackbarHostState() }
+    val saved = vm.last
+    var announced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(saved, vm.problem) {
+        val issue = vm.problem
+        if (issue != null) {
+            if (messages.showSnackbar(issue, if (vm.granted) "Refresh" else "Dismiss",
+                    withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                if (vm.granted) vm.sync(true) else vm.problem = null
+            }
+        } else if (saved != null && announced != saved.uri.toString()) {
+            announced = saved.uri.toString()
+            if (messages.showSnackbar(saved.location, "Share", duration = SnackbarDuration.Long) ==
+                SnackbarResult.ActionPerformed) share(saved)
+        }
+    }
+    RecordingsScreen(list, messages, vm.meter != null, vm.granted, vm.serial, rows, busy,
+        if (vm.transfer == null) vm.status else null, saved, vm.problem,
+        refresh = { vm.sync(true) }, about = { page = "about" }, storage = { page = "storage" },
+        openCsv = openCsv, share = share, openSaved = { vm.openGraph(it.uri, it.name) },
+        dismiss = { vm.problem = null }, choose = { choice = it })
+    choice?.let { r ->
+        RecordingActions(r, { choice = null }, { choice = null; vm.viewRecording(r) },
+            { choice = null; vm.viewRawRecording(r) }) { raw, custom ->
+                choice = null
+                vm.export(r, raw, custom)
+            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RecordingsScreen(
+    list: LazyListState, messages: SnackbarHostState, connected: Boolean, ready: Boolean,
+    serial: String?, rows: List<Recording>?, busy: Boolean, status: String?, saved: Saved?, issue: String?,
+    refresh: () -> Unit, about: () -> Unit, storage: () -> Unit, openCsv: () -> Unit,
+    share: (Saved) -> Unit, openSaved: (Saved) -> Unit, dismiss: () -> Unit, choose: (Recording) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = { Text("Recordings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = refresh, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More options") }
+                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                            if (saved != null) {
+                                if (saved.mime == "text/csv")
+                                    DropdownMenuItem(text = { Text("View last CSV") }, enabled = !busy,
+                                        onClick = { menu = false; openSaved(saved) })
+                                DropdownMenuItem(text = { Text("Share last export") },
+                                    leadingIcon = { Icon(Icons.Default.Share, null) },
+                                    onClick = { menu = false; share(saved) })
+                                HorizontalDivider()
+                            }
+                            DropdownMenuItem(text = { Text("About") }, enabled = !busy,
+                                leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = { menu = false; about() })
                         }
                     }
                 }
+            )
+        },
+        snackbarHost = { SnackbarHost(messages) },
+        floatingActionButton = {
+            if (!busy) ExtendedFloatingActionButton(
+                text = { Text("Open CSV", fontWeight = FontWeight.SemiBold) },
+                icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.folder), "Open CSV") },
+                onClick = openCsv, containerColor = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer, shape = CircleShape,
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = list, modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
+                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 108.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Deep,
-                        contentColor = Color.White,
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Surface(shape = RoundedCornerShape(26.dp), color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp, 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            Modifier.size(8.dp)
-                                                .background(
-                                                    if (ready) Mint else Color(0xffffc56b),
-                                                    CircleShape,
-                                                )
-                                        )
+                                        Box(Modifier.size(9.dp).background(if (ready) Color(0xff16a668) else colors.onPrimaryContainer, CircleShape))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            if (ready) "Connected"
-                                            else if (connected) "USB detected" else "Disconnected",
-                                            color = if (ready) Mint else Color(0xffffd397),
-                                            fontSize = 14.sp,
-                                        )
+                                        Text(if (ready) "Connected" else if (connected) "USB detected" else "Disconnected",
+                                            style = MaterialTheme.typography.labelLarge)
                                     }
-                                    Text(
-                                        "KM003C",
-                                        fontSize = 25.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(top = 6.dp),
-                                    )
-                                    Text(
-                                        if (ready)
-                                            vm.serial?.let { "Serial $it" } ?: "Serial unavailable"
-                                        else "USB-C meter",
-                                        color = Muted,
-                                        fontSize = 14.sp,
-                                    )
+                                    Text("KM003C", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                                    Text(if (ready) serial?.let { "Serial $it" } ?: "Serial unavailable" else "USB-C meter",
+                                        style = MaterialTheme.typography.bodyMedium)
                                 }
                                 MeterGraphic()
                             }
-                            if (!ready) {
-                                Text(
-                                    if (connected)
-                                        "Allow USB access to read the recordings saved on your meter."
-                                    else
-                                        "Connect your phone to the meter’s HID/PC port with a USB-C data cable.",
-                                    color = Color.White,
-                                    modifier = Modifier.padding(vertical = 14.dp),
-                                )
-                                Button(
-                                    onClick = { vm.sync(true) },
-                                    enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors =
-                                        ButtonDefaults.buttonColors(
-                                            containerColor = Mint,
-                                            contentColor = Deep,
-                                        ),
-                                ) {
+                            if (ready && rows != null) {
+                                Spacer(Modifier.height(12.dp))
+                                HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = .16f))
+                                Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = storage).heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(androidx.compose.ui.res.painterResource(R.drawable.storage), null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(if (rows.size == 1) "1 recording" else "${rows.size} recordings", Modifier.weight(1f))
+                                    Text("Storage", fontWeight = FontWeight.Medium)
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                }
+                            } else if (!ready) {
+                                Text(if (connected) "Allow USB access to read the recordings saved on your meter."
+                                    else "Connect your phone to the meter’s HID/PC port with a USB-C data cable.",
+                                    Modifier.padding(vertical = 14.dp))
+                                Button(onClick = refresh, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                                     Text(if (connected) "Allow USB access" else "Check connection")
                                 }
                             }
                         }
                     }
                 }
-                if (vm.transfer == null)
-                    vm.status?.let { msg ->
-                        item {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                Text(msg, fontWeight = FontWeight.Medium)
-                                Spacer(Modifier.height(10.dp))
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                vm.problem?.let { msg ->
-                    item {
-                        Surface(shape = RoundedCornerShape(18.dp), color = colors.errorContainer) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(msg)
-                                Row {
-                                    TextButton(onClick = { vm.problem = null }) {
-                                        Text("Dismiss", color = colors.onErrorContainer)
-                                    }
-                                    if (ready)
-                                        TextButton(onClick = { vm.sync(true) }, enabled = !busy) {
-                                            Text("Refresh list", color = colors.onErrorContainer)
-                                        }
-                                }
-                            }
-                        }
-                    }
-                }
-                vm.last?.let { saved ->
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = colors.primaryContainer,
-                            contentColor = colors.onSurface,
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(saved.location, fontWeight = FontWeight.SemiBold)
-                                if (!saved.custom) Text(saved.name, fontSize = 14.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (saved.mime == "text/csv")
-                                        Button(
-                                            onClick = { vm.openGraph(saved.uri, saved.name) },
-                                            enabled = !busy,
-                                        ) {
-                                            Text("View graph")
-                                        }
-                                    TextButton(onClick = { share(saved) }) {
-                                        Icon(Icons.Default.Share, null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Share file")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        onClick = openCsv,
-                    ) {
-                        Row(
-                            Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TraceIcon(colors.primary)
-                            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                Text("Open CSV graph", fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "Explore a saved recording",
-                                    fontSize = 14.sp,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                null,
-                                tint = colors.primary,
-                            )
+                status?.let { item {
+                    Text(it, Modifier.padding(vertical = 10.dp), fontWeight = FontWeight.Medium)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } }
+                if (issue != null && messages.currentSnackbarData == null) item {
+                    Surface(shape = RoundedCornerShape(18.dp), color = colors.errorContainer) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text(issue)
+                            TextButton(onClick = dismiss) { Text("Dismiss", color = colors.onErrorContainer) }
                         }
                     }
                 }
                 if (ready && rows != null) {
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "On the meter  ·  ${rows.size}",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { page = "storage" }, enabled = !busy) {
-                                Text("Browse storage")
+                    item { Text("Saved on meter", Modifier.padding(4.dp, 16.dp, 4.dp, 10.dp),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }
+                    if (rows.isEmpty()) item { Text("No saved recordings. Finish a recording on the meter, then tap Refresh.") }
+                    itemsIndexed(rows) { i, r ->
+                        val top = if (i == 0) 20.dp else 8.dp
+                        val bottom = if (i == rows.lastIndex) 20.dp else 8.dp
+                        Surface(onClick = { choose(r) }, enabled = !busy && r.count > 0,
+                            shape = RoundedCornerShape(top, top, bottom, bottom), color = colors.surfaceContainerLow) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                                    TraceIcon(colors.onSecondaryContainer)
+                                }
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(r.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(duration(r) + " · " + countText(r), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
                             }
                         }
                     }
-                    if (rows.isEmpty())
-                        item {
-                            Text(
-                                "No saved recordings. Finish a recording on the meter, then tap Refresh."
-                            )
-                        }
-                    items(rows) { r ->
-                        RecordingRow(
-                            r,
-                            !busy,
-                            view = { vm.viewRecording(r) },
-                            rawView = { vm.viewRawRecording(r) },
-                            export = { choice = r },
-                        )
-                    }
-                } else if (!ready)
-                    item {
-                        Column(
-                            Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                "Before connecting",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                "Finish the recording on the meter first. Then view its graph directly or export CSV or raw JSON.",
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                item {
-                    Text(
-                        "Exports go to Downloads / KM003C or a location you choose. Originals stay on the meter.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(4.dp, 10.dp),
-                    )
+                } else if (!ready) item {
+                    Text("Before connecting", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    Text("Finish the recording on the meter first. Then view its graph directly or export CSV or raw JSON.", color = colors.onSurfaceVariant)
                 }
             }
-        }
-    }
-    choice?.let { r ->
-        ExportSheet(r, { choice = null }) { raw, custom ->
-            choice = null
-            vm.export(r, raw, custom)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean, Boolean) -> Unit) {
-    var mode by remember { mutableIntStateOf(if (r.ms > 0) 0 else 1) }
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(22.dp, 0.dp, 22.dp, 26.dp)
-        ) {
-            Text(
-                "Export ${r.name}",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "${r.count} readings  ·  ${duration(r)}",
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            val formats =
-                listOf(
-                    "Compatible CSV" to
-                        if (r.ms > 0) "Use the recorded ${seconds(r.ms)} s interval"
-                        else "Unavailable because the meter did not save an interval",
-                    "Raw JSON" to "Preserve the meter’s original counters",
-                )
-            formats.forEachIndexed { i, f ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (mode == i) MaterialTheme.colorScheme.primaryContainer
-                            else Color.Transparent
-                        )
-                        .clickable(enabled = i == 1 || r.ms > 0, role = Role.RadioButton) {
-                            mode = i
+internal fun RecordingActions(r: Recording, close: () -> Unit, view: () -> Unit, rawView: () -> Unit,
+    save: (Boolean, Boolean) -> Unit) {
+    var format by androidx.compose.runtime.saveable.rememberSaveable(r.name) { mutableStateOf<Boolean?>(null) }
+    val colors = MaterialTheme.colorScheme
+    val valid = r.ms > 0 && r.count > 0
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp, 0.dp, 22.dp, 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(r.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(duration(r) + " · " + countText(r) + if (valid) " · " + seconds(r.ms) + " s interval" else " · Unknown interval",
+                color = colors.onSurfaceVariant)
+            val raw = format
+            if (raw == null) {
+                if (!valid) Text("The meter did not save a valid interval. Raw JSON is available.", color = colors.error)
+                Button(view, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = valid) {
+                    TraceIcon(colors.onPrimary); Spacer(Modifier.width(12.dp)); Text("View graph")
+                }
+                OutlinedButton(rawView, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = valid) {
+                    TraceIcon(colors.primary); Spacer(Modifier.width(12.dp)); Text("View raw graph")
+                }
+                Text("Export", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+                Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow) {
+                    Column {
+                        for (isRaw in listOf(false, true)) {
+                            if (isRaw) HorizontalDivider()
+                            val enabled = if (isRaw) r.count > 0 else valid
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { format = isRaw }.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(androidx.compose.ui.res.painterResource(R.drawable.document), null)
+                                Text(if (isRaw) "Save raw JSON" else "Save CSV", Modifier.weight(1f).padding(horizontal = 14.dp),
+                                    fontWeight = FontWeight.Medium, color = if (enabled) colors.onSurface else colors.outline)
+                                Icon(androidx.compose.ui.res.painterResource(R.drawable.download), null, tint = colors.primary)
+                            }
                         }
-                        .padding(12.dp, 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(mode == i, onClick = null, enabled = i == 1 || r.ms > 0)
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text(f.first, fontWeight = FontWeight.SemiBold)
-                        Text(f.second, fontSize = 14.sp)
                     }
                 }
-            }
-            Text(
-                if (mode == 1) "Raw JSON keeps signed readings and the original meter summary."
-                else "CSV counts Wh and Ah in both directions and skips abrupt counter jumps.",
-                modifier = Modifier.padding(vertical = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(
-                onClick = { save(mode == 1, false) },
-                enabled = mode == 1 || r.ms > 0,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) {
-                Text("Save to Downloads")
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { save(mode == 1, true) },
-                enabled = mode == 1 || r.ms > 0,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) {
-                Text("Choose location…")
-            }
-        }
-    }
-}
-
-@Composable
-internal fun RecordingRow(r: Recording, enabled: Boolean, view: () -> Unit, rawView: () -> Unit, export: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp, 14.dp, 16.dp, 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    r.name,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(duration(r), fontSize = 14.sp, color = colors.primary)
-            }
-            Text(
-                r.count.toString() +
-                    " readings  ·  " +
-                    if (r.ms > 0) seconds(r.ms) + " s interval" else "Unknown interval",
-                fontSize = 14.sp,
-                color = colors.onSurfaceVariant,
-            )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = view,
-                    enabled = enabled && r.count > 0 && r.ms > 0,
-                    modifier = Modifier.weight(1.25f),
-                    contentPadding = PaddingValues(6.dp, 8.dp),
-                ) {
-                    Text("View graph")
-                }
-                OutlinedButton(
-                    onClick = rawView,
-                    enabled = enabled && r.count > 0 && r.ms > 0,
-                    modifier = Modifier.weight(1.22f),
-                    contentPadding = PaddingValues(3.dp, 8.dp),
-                ) {
-                    Text("Raw graph")
-                }
-                OutlinedButton(
-                    onClick = export,
-                    enabled = enabled && r.count > 0,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(6.dp, 8.dp),
-                ) {
-                    Text("Export")
-                }
+            } else {
+                Text(if (raw) "Raw JSON keeps signed readings and the original meter summary."
+                    else "CSV counts Wh and Ah in both directions and skips abrupt counter jumps.",
+                    color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp))
+                Button({ save(raw, false) }, Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Save to Downloads") }
+                OutlinedButton({ save(raw, true) }, Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Choose location…") }
+                TextButton({ format = null }) { Text("Back to actions") }
             }
         }
     }
@@ -631,9 +465,11 @@ internal fun TransferDialog(transfer: MeterTransfer) {
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(transfer.name, fontWeight = FontWeight.Bold) },
+        icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.download), null) },
+        title = { Text(transfer.title, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(transfer.name, color = colors.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (stopping) "Cancelling…" else current.phase,
@@ -648,8 +484,10 @@ internal fun TransferDialog(transfer: MeterTransfer) {
                         )
                 }
                 if (current.total > 0) {
+                    val fraction by androidx.compose.animation.core.animateFloatAsState(
+                        current.done.toFloat() / current.total, label = "Transfer progress")
                     LinearProgressIndicator(
-                        progress = { current.done.toFloat() / current.total },
+                        progress = { fraction },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(

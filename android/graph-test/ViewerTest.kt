@@ -56,7 +56,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Compact graph controls").assertIsDisplayed()
+        rule.onNodeWithText("A new look for Android").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -112,12 +112,12 @@ class ViewerTest {
         var request: Pair<Boolean, Boolean>? = null
         rule.setContent {
             MaterialTheme {
-                ExportSheet(Recording("A04.d", 4376, 1000, "a"), {}) { raw, custom ->
+                RecordingActions(Recording("A04.d", 4376, 1000, "a"), {}, {}, {}) { raw, custom ->
                     request = raw to custom
                 }
             }
         }
-        rule.onNodeWithText("Raw JSON").performClick()
+        rule.onNodeWithText("Save raw JSON").performClick()
         rule.onNodeWithText("Choose location…").performClick()
         Assert.assertEquals(true to true, request)
     }
@@ -168,6 +168,51 @@ class ViewerTest {
         awaitRead()
         Assert.assertEquals("second.csv", vm.graph?.name)
         Assert.assertNull(vm.problem)
+    }
+
+    @Test fun lightRecordings() = checkRecordings(false)
+    @Test fun darkRecordings() = checkRecordings(true)
+
+    private fun checkRecordings(dark: Boolean) {
+        val rows = listOf(1614,4132,1126,4376,545,7681,6).mapIndexed { i, n ->
+            Recording("A0" + (7-i) + ".d", n, 1000, i.toString())
+        }
+        var picked = ""
+        val saved = Saved("test.csv", android.net.Uri.parse("content://example/test.csv"), "text/csv")
+        rule.setContent {
+            MeterTheme(dark, dynamic = false) {
+                RecordingsScreen(androidx.compose.foundation.lazy.rememberLazyListState(),
+                    androidx.compose.runtime.remember { SnackbarHostState() },
+                    true, true, "000123", rows, false, null, saved, null,
+                    {}, { picked = "about" }, { picked = "storage" }, { picked = "csv" },
+                    { picked = "share" }, { picked = "saved" }, {}, { picked = it.name })
+            }
+        }
+        rule.onNodeWithText("Storage").performClick()
+        Assert.assertEquals("storage", picked)
+        rule.onNodeWithText("A07.d").performClick()
+        Assert.assertEquals("A07.d", picked)
+        rule.onNodeWithContentDescription("Open CSV").performClick()
+        Assert.assertEquals("csv", picked)
+        save(if (dark) "DarkHome" else "LightHome")
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.onNodeWithText("Share last export").performClick()
+        Assert.assertEquals("share", picked)
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.onNodeWithText("About").performClick()
+        Assert.assertEquals("about", picked)
+    }
+
+    @Test fun missingInterval() {
+        rule.setContent {
+            MeterTheme {
+                RecordingActions(Recording("A01.d", 23, 0, "a"), {}, {}, {}) { _, _ -> }
+            }
+        }
+        rule.onNodeWithText("View graph").assertIsNotEnabled()
+        rule.onNodeWithText("View raw graph").assertIsNotEnabled()
+        rule.onNodeWithText("Save CSV").assertIsNotEnabled()
+        rule.onNodeWithText("Save raw JSON").assertIsEnabled()
     }
 
     private fun save(tag: String) {
@@ -351,13 +396,14 @@ class ViewerTest {
         var raw = 0
         var view = 0
         var export = 0
-        rule.setContent { MaterialTheme { RecordingRow(r, true, { view++ }, { raw++ }, { export++ }) } }
+        rule.setContent { MaterialTheme { RecordingActions(r, {}, { view++ }, { raw++ }) { _, _ -> export++ } } }
         rule.onNodeWithText("View graph").performClick()
-        rule.onNodeWithText("Raw graph").performClick()
+        rule.onNodeWithText("View raw graph").performClick()
         Assert.assertEquals(1, raw)
         Assert.assertEquals(1, view)
         Assert.assertEquals(0, export)
-        rule.onNodeWithText("Export").performClick()
+        rule.onNodeWithText("Save CSV").performClick()
+        rule.onNodeWithText("Save to Downloads").performClick()
         Assert.assertEquals(1, export)
     }
 

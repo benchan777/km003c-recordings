@@ -47,6 +47,8 @@ class MeterTransfer(
     val name: String,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    var title = "Reading recording"
+        internal set
     val started = clock()
     @Volatile
     var state = TransferSnapshot("Checking recording", 0, 0, started, started)

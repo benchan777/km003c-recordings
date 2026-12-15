@@ -496,3 +496,12 @@ Use the Y-axis menu for limits and scale options. Timeline zoom and Reset sit to
 - App source snapshot · later build support and unit tests
 - `KM003C-Android-1.11.0.apk`
 - SHA-256 `d65dbca64f833b85b114ffb9eb3af12f6d524846d3d3c08730b80d3ee47f0e30`
+
+## Android 2.0.0 · A new look for Android
+
+The recordings screen follows your system colors. Tap a recording for graphs and exports. The dark viewer adds touch feedback and a Y-axis bottom sheet. Share from the save notification or the menu.
+
+- Build 20 · `android-v2.0.0`
+- Current Android source
+- `KM003C-Android-2.0.0.apk`
+- SHA-256 `2753dac31226629775a33cef87e4dce8589e1250e8d30af342fa4fae40a3ec30`
