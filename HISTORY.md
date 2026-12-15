@@ -154,3 +154,12 @@ Open a CSV or view a graph after export. Hover for exact readings, scroll or pin
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.6.0.zip`
 - SHA-256 `dc276add6bbc974b01431201aa3fefc3b13bc33d7d8c7e6ae23051d898b54c72`
+
+## Android 1.2.0 · See small changes
+
+The graph focuses on small variations even when a few readings fall far outside the usual range. Amber markers flag those readings. Full range brings them back into view.
+
+- Build 5 · `android-v1.2.0`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.2.0.apk`
+- SHA-256 `8fcf88747287c7a67447760096c0b52d45b689b92d366185136dc4d3d66de3e6`

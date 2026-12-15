@@ -53,6 +53,12 @@ fun GraphViewer(data:GraphData,close:()->Unit) {
     var window by rememberSaveable(stateSaver=windowSaver) { mutableStateOf(data.full) }
     val colors=MaterialTheme.colorScheme
     val point=data.rows[selected]
+    var fullRange by rememberSaveable(metric){mutableStateOf(false)}
+    val visible=remember(data,window){data.visible(window)}
+    val scale=remember(data,visible,metric){
+        graphScale(DoubleArray(visible.last-visible.first+1){data.rows[visible.first+it].values[metric.column]})
+    }
+    val focused=!fullRange && scale.outside>0
     fun change(next:Viewport) {
         if(window==next)return
         window=next
@@ -122,7 +128,7 @@ fun GraphViewer(data:GraphData,close:()->Unit) {
                                 } while(event.changes.any{it.pressed})
                             }
                         }
-                        Plot(data,metric,window,selected,gestures)
+                        Plot(data,metric,window,selected,gestures,if(focused)scale else null)
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                             IconButton(onClick={step(-1)},enabled=selected>0) {
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"Previous sample",tint=if(selected>0)Trace else Pale.copy(alpha=.45f))
@@ -133,6 +139,15 @@ fun GraphViewer(data:GraphData,close:()->Unit) {
                             }
                             IconButton(onClick={step(1)},enabled=selected<data.rows.lastIndex){
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"Next sample",tint=if(selected<data.rows.lastIndex)Trace else Pale.copy(alpha=.45f))
+                            }
+                        }
+                        if(scale.outside>0){
+                            Row(Modifier.fillMaxWidth().padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(if(focused)scale.label else "All readings shown",color=if(focused)Cursor else Pale,
+                                    fontSize=13.sp,modifier=Modifier.weight(1f))
+                                TextButton(onClick={fullRange=!fullRange}) {
+                                    Text(if(focused)"Full range" else "Focus scale",color=Trace)
+                                }
                             }
                         }
                     }
@@ -168,26 +183,26 @@ fun GraphViewer(data:GraphData,close:()->Unit) {
 
 private fun axis(v:Double):String {
     if(v==0.0)return "0"
-    if(abs(v)<.0001 || abs(v)>=100000)return String.format(Locale.US,"%.1e",v).replace("e+","e")
-    return String.format(Locale.US,"%.6f",v).trimEnd('0').trimEnd('.')
+    if(abs(v)<.000001 || abs(v)>=100000)return String.format(Locale.US,"%.5g",v).replace("e+","e")
+    return String.format(Locale.US,"%.9f",v).trimEnd('0').trimEnd('.')
 }
 
 // Only rebuild the trace when the time window, metric, or canvas size changes.
 // The cursor overlay can move independently across all 65,535 source samples.
 @Composable
-private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestures:Modifier){
+private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestures:Modifier,focus:GraphScale?){
     val column=metric.column
     val visible=remember(data,window){data.visible(window)}
-    val bounds=remember(data,column,window){
-        val lo=visible.minOf{data.rows[it].values[column]}
-        val hi=visible.maxOf{data.rows[it].values[column]}
+    val bounds=remember(data,column,window,focus){
+        val lo=focus?.low ?: visible.minOf{data.rows[it].values[column]}
+        val hi=focus?.high ?: visible.maxOf{data.rows[it].values[column]}
         val pad=if(lo==hi)max(.001,abs(lo)*.05) else (hi-lo)*.075
         (lo-pad) to (hi+pad)
     }
     fun normalized(i:Int)=((bounds.second-data.rows[i].values[column])/(bounds.second-bounds.first)).toFloat()
     val fraction=if(data.rows.size==1).5f else window.fraction(data.rows[selected].ms)
     val y=normalized(selected)
-    val trace=remember(data,column,window){
+    val trace=remember(data,column,window,focus){
         Modifier.drawWithCache {
             val left=56.dp.toPx()
             val w=(size.width-left-12.dp.toPx()).coerceAtLeast(1f)
@@ -195,6 +210,9 @@ private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestu
             val h=size.height-top-32.dp.toPx()
             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Pale.toArgb();textSize=11.dp.toPx()}
             val path=Path()
+            val marks=Path()
+            var markAt=-100f
+            var markDirection=0
             // Preserve vertical spikes even where many samples map to one pixel.
             var bucket=-1
             var lower=0f
@@ -206,7 +224,19 @@ private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestu
             }
             for(i in visible){
                 val x=left+if(data.rows.size==1)w/2 else window.fraction(data.rows[i].ms)*w
-                val dy=top+h*normalized(i)
+                val ratio=normalized(i)
+                val dy=top+h*ratio.coerceIn(0f,1f)
+                if(ratio<0f || ratio>1f){
+                    val sign=if(ratio>1f)1 else -1
+                    if(sign!=markDirection || x-markAt>=8.dp.toPx()){
+                        val d=4.dp.toPx()
+                        marks.moveTo(x-d,dy+sign*d)
+                        marks.lineTo(x+d,dy+sign*d)
+                        marks.lineTo(x,dy+sign*3*d)
+                        marks.close()
+                        markAt=x;markDirection=sign
+                    }
+                }
                 if(x.toInt()!=bucket){
                     if(bucket<0)path.moveTo(x,dy) else {finishBucket();path.lineTo(x,dy)}
                     bucket=x.toInt()
@@ -252,6 +282,7 @@ private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestu
                 }
                 if(visible.first!=visible.last)drawPath(area,shade)
                 drawPath(path,Trace,style=Stroke(1.8.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                drawPath(marks,Cursor)
             }
         }
     }
@@ -259,7 +290,7 @@ private fun Plot(data:GraphData,metric:Metric,window:Viewport,selected:Int,gestu
         val x=56.dp.toPx()+fraction*(size.width-68.dp.toPx())
         val top=18.dp.toPx()
         val bottom=size.height-32.dp.toPx()
-        val pos=Offset(x,top+(bottom-top)*y)
+        val pos=Offset(x,top+(bottom-top)*y.coerceIn(0f,1f))
         drawLine(Cursor,Offset(x,top-5.dp.toPx()),Offset(x,bottom),1.3.dp.toPx())
         drawCircle(Cursor.copy(alpha=.22f),11.dp.toPx(),pos)
         drawCircle(Sea,7.dp.toPx(),pos)

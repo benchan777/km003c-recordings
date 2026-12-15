@@ -107,3 +107,31 @@ fun elapsed(ms:Long,precise:Boolean=true):String {
         else String.format(Locale.US,"%d:%02d",s/60,s%60)
     return if(precise && ms%1000!=0L)base+"."+(ms%1000).toString().padStart(3,'0') else base
 }
+
+// Exclude a sparse tail only when a clear gap separates it from the
+// varying central band. No samples are removed from the timeline or readout.
+data class GraphScale(val low:Double,val high:Double,val below:Int,val above:Int) {
+    val outside get()=below+above
+    val label get()=when {
+        below==0 -> "$above above scale"
+        above==0 -> "$below below scale"
+        else -> "$outside off scale"
+    }
+}
+fun graphScale(values:DoubleArray):GraphScale {
+    val v=values.sortedArray()
+    val end=v.lastIndex
+    val limit=v.size/50
+    val core=v[end-limit]-v[limit]
+    var a=0
+    var b=end
+    if(core>0) {
+        for(i in 1..limit){
+            if(v[i]-v[i-1]>core*1.5)a=i
+            if(v[end-i+1]-v[end-i]>core*1.5)b=end-i
+        }
+    }
+    val width=v[b]-v[a]
+    if(width<=0 || width*2>=v[end]-v[0]){a=0;b=end}
+    return GraphScale(v[a],v[b],a,end-b)
+}

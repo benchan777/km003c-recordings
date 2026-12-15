@@ -58,6 +58,17 @@ class GraphTest {
             }
         }
     }
+    @Test fun scaleIsolatesSparseDistantValuesOnly(){
+        val v=DoubleArray(4376){if(it>=4373)0.003 else (14666+it%27)/1000.0}
+        val range=graphScale(v)
+        assertEquals(GraphScale(14.666,14.692,3,0),range)
+        assertEquals(0.003,v.last(),0.0)
+        assertEquals(3,graphScale(DoubleArray(v.size){-v[it]}).above)
+        assertEquals(0,graphScale(doubleArrayOf(0.003,14.68)).outside)
+        assertEquals(0,graphScale(DoubleArray(1000){it*0.000001}).outside)
+        assertEquals(0,graphScale(DoubleArray(1000){if(it==0)0.0 else 5.0}).outside)
+        assertEquals(0,graphScale(DoubleArray(1000){if(it<100)0.0 else it*.001}).outside)
+    }
     @Test fun single(){
         val d=graph(0)
         assertEquals(0..0,d.visible(d.full))
