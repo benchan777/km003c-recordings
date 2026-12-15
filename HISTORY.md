@@ -505,3 +505,12 @@ The recordings screen follows your system colors. Tap a recording for graphs and
 - Current Android source
 - `KM003C-Android-2.0.0.apk`
 - SHA-256 `2753dac31226629775a33cef87e4dce8589e1250e8d30af342fa4fae40a3ec30`
+
+## Mac 2.0.0 · Liquid Glass and graph comparison
+
+The unified toolbar brings together open, refresh, storage and export actions. Right-click a recording for export and graph options. Raw and Processed share one USB snapshot, selection and time range while retaining independent vertical scales. Updated native sheets, Y-axis popover and layered app icon.
+
+- Build 37 · `mac-v2.0.0`
+- Apple Silicon only, built with Xcode 27.2 on macOS. Liquid Glass requires macOS 26 or newer. Earlier supported systems use standard AppKit controls.
+- `KM003C-Offline-Recordings-Mac-v2.0.0.zip`
+- SHA-256 `b0cd70a0b3c671dc64a1dc93085acc27ccf9472e9407bbab8b5c78550d278405`

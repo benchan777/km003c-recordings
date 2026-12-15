@@ -2,9 +2,9 @@
 
 Browse saved POWER-Z KM003C recordings over USB, compare stored readings with corrected graphs, and export CSV or raw JSON. Connect the meter through its HID/PC port.
 
-| Platform | Version at import | Source and build instructions |
+| Platform | Current version | Source and build instructions |
 | --- | --- | --- |
-| macOS 12+ on Apple Silicon | 1.16.0 (36) | [AppKit and JavaScript](app/) · [Build](app/BUILD.md) |
+| macOS 12+ on Apple Silicon | 2.0.0 (37) | [AppKit and JavaScript](app/) · [Build](app/BUILD.md) |
 | Android 11+ on ARM64 with USB host support | 2.0.0 (20) | [Kotlin and Compose](android/) · [Build and tests](android/README.md) |
 | Shared protocol | km003c-rs 0.4.0 derivative | [Rust library and helper](km003c-rust/READ-ME-FIRST.md) · [Android bridge](android/native/) |
 
@@ -16,7 +16,7 @@ The raw graph reads stored samples directly. Raw JSON preserves signed counters 
 
 ## History
 
-[HISTORY.md](HISTORY.md) indexes 36 Mac and 20 Android releases with summaries, original package hashes, build numbers, and recovery notes. Use the annotated tags to inspect a milestone or compare two versions.
+[HISTORY.md](HISTORY.md) indexes 37 Mac and 20 Android releases with summaries, original package hashes, build numbers, and recovery notes. Use the annotated tags to inspect a milestone or compare two versions.
 
 ```sh
 git tag --list 'mac-v*' --sort=version:refname
