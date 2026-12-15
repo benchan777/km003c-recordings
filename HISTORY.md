@@ -316,3 +316,12 @@ Added temporary timing diagnostics to investigate delays during USB transfers.
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.2.zip`
 - SHA-256 `a4b125269d33029e11675904a4cbfe08971001e83f669e97512b7e40682b9b19`
+
+## Mac 1.12.3 · Shorter USB waits
+
+Exports and direct graphs request up to 159 readings at a time. If a block times out or the meter rejects the request, the app retries the full recording on a new connection.
+
+- Build 26 · `mac-v1.12.3`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.3.zip`
+- SHA-256 `6665c76b296acca0af9aabb164ed9108c0035f1e9973ad6a49568ddd1e8a75af`

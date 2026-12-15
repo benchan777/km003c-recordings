@@ -61,6 +61,8 @@
         [line containsString:@"decoded="] || [line containsString:@"capture written"] ||
         [line containsString:@"download count="] || [line containsString:@"awaiting delimiter"] ||
         [line containsString:@"rechecks="] || [line containsString:@"failed"] ||
+        [line containsString:@"block mode"] || [line containsString:@"whole recording mode"] ||
+        [line containsString:@"blocks complete"] ||
         ([line containsString:@"status="] && ![line hasSuffix:@"status=0"]);
     unsigned long long us;
     char event[24];

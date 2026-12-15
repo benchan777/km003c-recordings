@@ -100,3 +100,8 @@ Version 1.12.2 adds an in-memory debug log for raw JSON, CSV and direct meter
 graphs. Copy Debug Log takes a snapshot during the transfer. Afterward, use
 File > Debug Log and click Copy Log. Starting a new transfer replaces the log.
 The app does not save the log to disk. Text you copy goes to the system clipboard.
+
+Version 1.12.3 reads up to 159 samples per request during a Mac transfer.
+After a multi-block read the app checks the catalog entry again before
+decoding. If a block times out or the meter refuses the request, the app
+discards the incomplete transfer and tries once with a single request.

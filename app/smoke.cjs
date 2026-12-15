@@ -26,7 +26,7 @@ function test(options={}){
 const good=test();
 assert.equal(good.result.count,4376);
 assert.deepEqual(good.calls[0],["--usb-bus=1","--usb-address=7","--usb-serial=A'B","download","--progress",
-    "--for-csv","--index","1","--format","json","--expected-name=A04.d","--expected-samples=4376","--expected-interval=1000"]);
+    "--block-reads","--for-csv","--index","1","--format","json","--expected-name=A04.d","--expected-samples=4376","--expected-interval=1000"]);
 const rows=good.files[0].trim().split("\r\n");
 assert.equal(rows.length,4377);
 assert.equal(rows[1],"10,1,10,10,0.000000,0.000000,0");
@@ -87,6 +87,18 @@ for(const opts of [{samples:samples.slice(1)},{samples:[...samples].reverse()},{
 }
 const retry=test({errors:["USB timed out"]});
 assert.equal(retry.delays,1);assert.equal(retry.files.length,1);
+assert.deepEqual(retry.files,good.files);
+for(const job of [{csv:true},{csv:false},{kind:"graph"}]){
+    for(const error of ["Timeout during USB operation: deadline has elapsed","MemoryRead at 0x98000120 was rejected"]){
+        const r=test({job,errors:[error]});
+        assert.equal(r.calls.length,2);
+        assert(r.calls[0].includes("--block-reads"));
+        assert.deepEqual(r.calls[1],r.calls[0].filter(x=>x!=="--block-reads"));
+        assert.deepEqual(r.files,job.kind?[]:job.csv?good.files:raw.files);
+        assert.deepEqual(r.graphs,job.kind?good.files:[]);
+    }
+}
+assert.equal(test({errors:["Invalid packet"]}).calls.length,1);
 const next={...item,interval_ms:5000};
 const changed={errors:["The selected recording changed."],fresh:[next],item:next};
 const reject=test(changed);assert.equal(reject.questions.length,1);assert(reject.result.cancelled);assert(!reject.files.length);

@@ -1,3 +1,5 @@
+#[path = "offline_log/blocks.rs"]
+mod blocks;
 #[path = "offline_log/diagnostics.rs"]
 mod diagnostics;
 use diagnostics::event;
@@ -73,6 +75,10 @@ enum Command {
         /// Stream timing records to the Mac app alongside progress.
         #[arg(long, requires = "progress")]
         diagnostics: bool,
+
+        /// Request small, individually confirmed blocks for Mac app exports.
+        #[arg(long, requires_all = ["progress", "expected_name", "expected_samples", "expected_interval"])]
+        block_reads: bool,
 
         /// Zero-based index shown by the metadata command.
         #[arg(short, long, default_value_t = 0)]
@@ -251,7 +257,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 print_metadata_list(&entries, json)?;
             }
         }
-        Command::Download { progress, diagnostics: _, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
+        Command::Download { progress, diagnostics: _, block_reads, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
                 .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
@@ -275,14 +281,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
             if progress {
                 report(&mut stdout.lock(), 0, usize::from(metadata.sample_count));
             }
-            let download = device.download_offline_log_with_progress(metadata, counters, |done, total| {
+            let on_progress = |done, total| {
                 if progress {
                     let start = std::time::Instant::now();
                     report(&mut stdout.lock(), done, total);
                     let us = start.elapsed().as_micros();
                     if us > 1000 { event(format_args!("progress pipe blocked {us}us at {done}")); }
                 }
-            });
+            };
+            let download = async {
+                if block_reads {
+                    blocks::download(&mut device, index, metadata, counters, on_progress).await
+                } else {
+                    event(format_args!("whole recording mode"));
+                    device.download_offline_log_with_progress(metadata, counters, on_progress).await
+                }
+            };
             #[cfg(target_os = "macos")]
             let download = recheck_download(download);
             let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
@@ -501,7 +515,7 @@ mod tests {
         assert_eq!(error, Err("incomplete data"));
     }
 
-    fn metadata(filename: &[u8]) -> LogMetadata {
+    pub(super) fn metadata(filename: &[u8]) -> LogMetadata {
         let mut filename_raw = [0; 16];
         filename_raw[..filename.len()].copy_from_slice(filename);
         LogMetadata {
@@ -524,8 +538,8 @@ mod tests {
         for mode in ["--for-csv", "--review-counters"] {
             let args = Args::try_parse_from(["offline-log","download","--progress",mode,
                 "--expected-name=A06.d","--expected-samples=4132","--expected-interval=1000",
-                "--format","json","--diagnostics","--output","capture.json"]).unwrap();
-            assert!(matches!(args.command, Command::Download {diagnostics:true, progress:true, ..}));
+                "--format","json","--block-reads","--diagnostics","--output","capture.json"]).unwrap();
+            assert!(matches!(args.command, Command::Download {diagnostics:true, progress:true, block_reads:true, ..}));
         }
         assert!(Args::try_parse_from(["offline-log","download","--diagnostics"]).is_err());
     }

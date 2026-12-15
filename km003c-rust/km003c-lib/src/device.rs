@@ -152,6 +152,13 @@ pub const ENDPOINT_IN_HID: u8 = 0x85;
 
 // Default timeout for USB operations
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
+// Mac diagnostic events contain only transfer timing and lengths.
+macro_rules! usb_timing {
+    ($($arg:tt)*) => {{
+        #[cfg(target_os = "macos")]
+        log::debug!(target: "km_usb_timing", $($arg)*);
+    }};
+}
 const OFFLINE_CHUNK_TIMEOUT: Duration = Duration::from_secs(10);
 // Bound how much the Mac and Android USB stack can buffer before a transfer is visible.
 // Only the host buffer changes. Device messages still end at short packets.
@@ -234,6 +241,8 @@ async fn stream_memory_message(
             return Ok(());
         }
         let complete = append_memory_chunk(encrypted, &buffer[..n], expected_size)?;
+        usb_timing!("rx +{n} bytes={}/{}{}",encrypted.len(),expected_size,
+            if complete { " awaiting delimiter" } else { "" });
         if !complete {
             received(encrypted.len());
         }
@@ -661,6 +670,7 @@ impl KM003C {
                 let ep_out = interface.endpoint::<Bulk, _>(config.endpoint_out)?;
                 let packet = ep_in.max_packet_size();
                 let transfer_size = BULK_TRANSFER_SIZE.next_multiple_of(packet);
+                usb_timing!("bulk packet={packet} read={transfer_size} depth=4");
                 (
                     EndpointReaderType::Bulk(ep_in.reader(transfer_size).with_num_transfers(4)),
                     EndpointWriterType::Bulk(ep_out.writer(INTERRUPT_TRANSFER_SIZE).with_num_transfers(4)),
@@ -932,16 +942,20 @@ impl KM003C {
             match &mut self.reader {
                 EndpointReaderType::Bulk(reader) => {
                     let mut message = reader.until_short_packet();
+                    usb_timing!("message start offset={} timeout_ms={}", encrypted.len(), OFFLINE_CHUNK_TIMEOUT.as_millis());
                     timeout(
                         OFFLINE_CHUNK_TIMEOUT,
                         stream_memory_message(&mut message, &mut encrypted, expected_size, |n| {
                             received(n.min(requested_size as usize))
                         }),
                     )
-                    .await??;
+                    .await.inspect_err(|_| {
+                        usb_timing!("message timeout bytes={}/{}",encrypted.len(),expected_size);
+                    })??;
                     message.consume_end().map_err(|_| {
                         KMError::Protocol("Bulk response ended without a short packet".to_string())
                     })?;
+                    usb_timing!("delimiter received bytes={}/{}",encrypted.len(),expected_size);
                     if encrypted.len() == expected_size {
                         received(requested_size as usize);
                     }
@@ -954,6 +968,7 @@ impl KM003C {
             }
         }
 
+        usb_timing!("decrypt bytes={requested_size}");
         decrypt_memory_response(&encrypted, requested_size)
     }
 
@@ -1303,7 +1318,9 @@ impl KM003C {
             ));
         }
 
+        usb_timing!("request bytes={size}");
         let id = self.send_tracked(Packet::MemoryRead { address, size }).await?;
+        usb_timing!("request sent id={id}");
         let confirmation = self
             .receive_matching_raw(|bytes| memory_confirmation_matches(bytes, id))
             .await?;
@@ -1312,6 +1329,7 @@ impl KM003C {
         match confirmation.packet_type() {
             PacketType::MemoryRead => {
                 validate_memory_read_confirmation(&confirmation, id, address, size)?;
+                usb_timing!("confirmation valid id={id}");
                 self.receive_memory_read_data_exact(size, received).await
             }
             PacketType::Rejected => Err(KMError::Protocol(format!("MemoryRead at 0x{address:08X} was rejected"))),

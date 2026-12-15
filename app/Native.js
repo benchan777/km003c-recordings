@@ -150,7 +150,10 @@ function download(job) {
         kmStage(attempt?"Reconnecting to meter":"Checking recording",0,current.sample_count);
         let original;
         try {
-            original=command(route(device).concat(["download","--progress"],csv?["--for-csv"]:["--review-counters"],
+            // A retry launches a fresh helper and starts from byte zero using
+            // the original single request, even if some blocks were received.
+            original=command(route(device).concat(["download","--progress"],retried?[]:["--block-reads"],
+                csv?["--for-csv"]:["--review-counters"],
                 ["--index",slot,"--format","json","--expected-name="+current.filename,
                  "--expected-samples="+current.sample_count,"--expected-interval="+current.interval_ms]));
         } catch(e) {
@@ -171,9 +174,11 @@ function download(job) {
                 current=next;
                 continue;
             }
-            if(!retried && /time\s*out|timed\s*out|elapsed\(/i.test(message)) {
+            const timeout=/time\s*out|timed\s*out|elapsed\(/i.test(message);
+            const refused=/MemoryRead at 0x[0-9a-f]+ was rejected|Memory address 0x[0-9a-f]+ is not readable/i.test(message);
+            if(!retried && (timeout || refused)) {
                 retried=true;
-                kmStage("USB timed out. Retrying…",0,0);
+                kmStage(timeout?"USB timed out. Retrying…":"Retrying with one USB request…",0,0);
                 kmDelay();
                 continue;
             }
