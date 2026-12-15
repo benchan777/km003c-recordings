@@ -85,7 +85,7 @@ enum Command {
         #[arg(long, requires_all = ["expected_name", "expected_samples", "expected_interval"])]
         for_csv: bool,
 
-        /// Return both counter sources for explicit review by the Mac JSON export UI.
+        /// Preserve the signed samples and separate recording summary in raw JSON.
         #[arg(long, conflicts_with = "for_csv", requires_all = ["expected_name", "expected_samples", "expected_interval"])]
         review_counters: bool,
 

@@ -433,3 +433,12 @@ View graph and CSV add the magnitude of signed Wh and Ah changes, even through z
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.9.1.apk`
 - SHA-256 `bd3ef9bd410b14d2866160a3d8012d520c7badcf737c0928916f443055ef69c9`
+
+## Mac 1.14.2 · Totals from stored samples
+
+CSV and View Graph use the saved Wh and Ah through the last sample. Reset and reversal corrections still apply. Raw JSON preserves the separate meter summary without a mismatch prompt.
+
+- Build 33 · `mac-v1.14.2`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.14.2.zip`
+- SHA-256 `15bd1020ab88a334f10b003c7501c35975472d12e931c883e22868a0c964ec84`

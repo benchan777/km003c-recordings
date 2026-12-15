@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 1.14.1
+KM003C Offline Recordings for Mac 1.14.2
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -14,8 +14,8 @@ each likely counter break or reversal. Save CSV from either view and open the fi
 the result. Opening an existing CSV does not apply further corrections. Hover for exact values
 or press the left and right arrow keys to move one sample at a time.
 Saving from the raw view converts those same samples without another download.
-If the meter summary differs from the last reading, Raw JSON lets you
-review the two sets of signed counters before saving.
+Raw JSON keeps the separate meter summary as metadata, even when it
+differs from the last stored sample.
 
 USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
@@ -25,8 +25,8 @@ CSV and both graphs use positive magnitudes. Raw Graph keeps the last sample.
 CSV adds the magnitude of each signed change in Wh and Ah, counting both
 directions even when the counter crosses zero. A likely restart adds the
 new segment to the previous total. An abrupt counter jump without a known
-baseline contributes zero for that interval. The final row includes the
-meter summary when consistent with the recording. Changes to the counters
+baseline contributes zero for that interval. Every row, including the last, uses
+the sample counters. The meter summary has no effect on CSV or View Graph. Changes to the counters
 between stored readings cannot always be recovered.
 
 This build requires Apple Silicon and macOS 12 or later. It was

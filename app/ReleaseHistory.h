@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.14.2", @33, @"Totals from stored samples",
+          @"CSV and View Graph use the saved Wh and Ah through the last sample. Reset and reversal corrections still apply. Raw JSON preserves the separate meter summary without a mismatch prompt."],
         @[@"1.14.1", @32, @"Energy and charge in both directions",
           @"View Graph and CSV add the magnitude of signed Wh and Ah changes, even through zero. Abrupt jumps are skipped. Click the change button to inspect each break or reversal. Raw Graph and raw JSON stay unchanged."],
         @[@"1.14.0", @31, @"Raw graphs and Wh recovery",

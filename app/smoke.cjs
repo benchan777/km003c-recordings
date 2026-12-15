@@ -38,24 +38,25 @@ assert(!raw.calls[0].includes("--for-csv"));assert.equal(raw.files[0],raw.log);
 assert(raw.calls[0].includes("--review-counters"));assert.equal(raw.questions.length,0);
 const negative={index:0,voltage_uv:11966000,current_ua:-216000,charge_uah:-1721211,energy_uwh:-20405210};
 const differing={filename:"A06.d",interval_ms:1000,sample_count:1,final_charge_uah:-1721221,final_energy_uwh:-20405332};
-const review={job:{csv:false,item:differing},item:differing,samples:[negative]};
-const no=test(review);assert(no.result.cancelled);assert(!no.files.length);
-const yes=test({...review,approve:true});
-assert.equal(yes.calls.length,1);assert.equal(yes.questions.length,1);
-assert.equal(yes.files[0],yes.log);assert.equal(yes.stages.at(-1)[0],"Final totals differ");
-for(const n of ["-1,721,211","-20,405,210","-1,721,221","-20,405,332"])assert(yes.questions[0].includes(n));
-const negCsv=test({...review,job:{csv:true,item:differing}});
+const mismatch={job:{csv:false,item:differing},item:differing,samples:[negative]};
+const unchanged=test(mismatch);
+assert.equal(unchanged.calls.length,1);assert.equal(unchanged.questions.length,0);
+assert.equal(unchanged.files[0],unchanged.log);
+const negCsv=test({...mismatch,job:{csv:true,item:differing}});
 assert.equal(negCsv.questions.length,0);
-assert.equal(negCsv.files[0].trim().split("\r\n").at(-1),"11.966,0.216,2.58466,55.3981,20.405332,1.721221,0");
-// The summary comes from the download, even if the cached catalog has older totals.
-for (const [changes,expected] of [
-    [{final_energy_uwh:null,final_charge_uah:undefined},"20.405210,1.721211"],
-    [{final_charge_uah:2147483648},"20.405332,1.721211"],
-    [{final_energy_uwh:1.5,final_charge_uah:0},"20.405210,0.000000"],
-    [{final_energy_uwh:-2147483648,final_charge_uah:2147483647},"2147.483648,2147.483647"]
+assert.equal(negCsv.files[0].trim().split("\r\n").at(-1),"11.966,0.216,2.58466,55.3981,20.405210,1.721211,0");
+// A summary cannot change a stored sample or prevent a raw download.
+for (const changes of [
+    {final_energy_uwh:null,final_charge_uah:undefined},
+    {final_charge_uah:2147483648},
+    {final_energy_uwh:1.5,final_charge_uah:0},
+    {final_energy_uwh:-2147483648,final_charge_uah:2147483647}
 ]) {
-    const csv=test({...review,job:{item:differing,csv:true},item:{...differing,...changes}});
-    assert.equal(csv.files[0].trim().split(",").slice(-3,-1).join(","),expected);
+    const options={...mismatch,item:{...differing,...changes}};
+    assert.equal(test({...options,job:{item:differing,csv:true}}).files[0],negCsv.files[0]);
+    const rawResult=test(options);
+    assert.equal(rawResult.files[0],rawResult.log);
+    assert.equal(rawResult.questions.length,0);
 }
 const mixedItem={...item,sample_count:4};
 const mixed={item:mixedItem,job:{item:mixedItem},samples:[0,-2,1,1].map((a,index)=>({
@@ -75,12 +76,12 @@ for(const bad of [{energy_uwh:undefined},{charge_uah:"5"},{energy_uwh:2147483648
     assert.match(r.result.error,/counter/);
     assert.equal(r.files.length,0);
 }
-for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},{item:{...differing,final_charge_uah:null}},
+for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},
     {samples:[{...negative,current_ua:null}]},{errors:["Invalid packet"]}]){
-    const r=test({...review,...changes,approve:true});
+    const r=test({...mismatch,...changes});
     assert(r.result.error);assert(!r.files.length);assert(!r.questions.length);
 }
-console.log("Signed JSON totals, single-download review, cancellation and positive CSV passed.");
+console.log("Signed JSON totals, sample-only totals, cancellation and positive CSV passed.");
 for(const opts of [{samples:samples.slice(1)},{samples:[...samples].reverse()},{item:{...item,filename:"B.d"}},
     {cancel:true},{exists:true},{errors:["KM_TIMEOUT|timed out","KM_TIMEOUT|timed out"]},{errors:["bad packet"]}]){
     const r=test(opts);assert(r.result.error);assert.equal(r.files.length,0);
@@ -172,7 +173,9 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
     perform({kind:"export"});
     assert.equal(saved,fromRaw);assert.equal(saved,preview);
     assert.deepEqual(saved.trim().split("\r\n").slice(1).map(row=>row.split(",")[4]),
-        ["0.000000","1.000000","2.000000","2.000000","2.100000","2.200000","2.201000","2.210100"]);
+        ["0.000000","1.000000","2.000000","2.000000","2.100000","2.200000","2.201000","2.210000"]);
+    assert.equal(saved.trim().split(",").at(-2),"0.000100");
+    log.metadata.final_charge_uah=-500000;
     log.metadata.final_energy_uwh=-2210100;
     assert.equal(convert(log),saved);
     for(const curve of [[100,90,110],[100,0,101],[100,0,1,102],[100,200,0],[100,80,0,5]]){
@@ -183,9 +186,9 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
 {
     const c=vm.createContext({});
     vm.runInContext(code,c);
-    const track=c.counterTrack([-1847388,-1851643,1455571,1456996,1458387,1458177,1457977],1457877);
+    const track=c.counterTrack([-1847388,-1851643,1455571,1456996,1458387,1458177,1457977]);
     assert.deepEqual([...track.events],[2,5]);
-    assert.deepEqual([...track.values],[1847388,1851643,1851643,1853068,1854459,1854669,1854969]);
+    assert.deepEqual([...track.values],[1847388,1851643,1851643,1853068,1854459,1854669,1854869]);
     assert.deepEqual([...c.counterTrack([6730,2840,-1372,-5266]).values],[6730,10620,14832,18726]);
     assert.deepEqual([...c.counterTrack([100,0,1,102]).values],[100,100,100,102]);
     console.log("Signed reversals, zero crossings, brief dropouts and counter jumps passed.");

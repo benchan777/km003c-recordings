@@ -18,11 +18,10 @@ function meterInteger(x) {
 // CounterTrack on Android uses the same signed integer micro-units. Take
 // magnitudes after subtraction so a direction change or crossing zero
 // contributes once. Keep original samples and metadata untouched.
-function counterTrack(raw, summary) {
+function counterTrack(raw) {
     if(!raw.every(meterInteger))throw Error("The recording is missing a valid energy or capacity counter.");
     const values=[Math.abs(raw[0])], events=[];
     const last=raw.length-1;
-    let adjusted=false;
     for(let i=1;i<=last;i++) {
         const before=raw[i-1], current=raw[i];
         const prior=Math.abs(before), now=Math.abs(current), step=Math.abs(current-before);
@@ -39,7 +38,6 @@ function counterTrack(raw, summary) {
         if(rebound){
             for(let j=i;j<rebound;j++)values[j]=values[i-1];
             values[rebound]=values[i-1]+Math.abs(raw[rebound]-before);
-            adjusted=true;
             i=rebound;
             continue;
         }
@@ -50,23 +48,13 @@ function counterTrack(raw, summary) {
         if(reset || jump || (descending && !approachingZero && i<last &&
             Math.abs(raw[i+1])<now && now>0 && Math.abs(raw[i+1])>0))events.push(i);
         values[i]=values[i-1]+increment;
-        if(values[i]!==now)adjusted=true;
-    }
-    if(meterInteger(summary)){
-        const end=Math.abs(summary), total=values[last];
-        if(!last || (!adjusted && end>=values[last-1]))values[last]=end;
-        else if(adjusted){
-            const tail=Math.abs(summary-raw[last]);
-            const lastStep=last?Math.abs(raw[last]-raw[last-1]):0;
-            if(end>=total && total>Math.abs(raw[last]))values[last]=end;
-            else if(tail<=8*Math.max(10,lastStep) && (end || !raw[last]))values[last]=total+tail;
-        }
     }
     return {values,events};
 }
+// The per-recording summary is metadata only, even for the last row.
 function counterTracks(log) {
-    const energy=counterTrack(log.samples.map(r=>r.energy_uwh),log.metadata.final_energy_uwh);
-    const charge=counterTrack(log.samples.map(r=>r.charge_uah),log.metadata.final_charge_uah);
+    const energy=counterTrack(log.samples.map(r=>r.energy_uwh));
+    const charge=counterTrack(log.samples.map(r=>r.charge_uah));
     const events=Array.from(new Set(energy.events.concat(charge.events))).sort((a,b)=>a-b);
     return {energy:energy.values,charge:charge.values,events};
 }
@@ -174,12 +162,9 @@ function command(args) {
 function same(a,b) {
     return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
 }
-// Only a final total discrepancy is reviewable. Never synthesize, scale or
-// reserialize raw readings. Save the unmodified helper response on approval.
+// Both raw paths preserve the helper response. Validate the stored samples
+// independently of any totals in the recording header.
 function validateRaw(log) {
-    const meta=log.metadata;
-    if(!meterInteger(meta.final_charge_uah) || !meterInteger(meta.final_energy_uwh))
-        throw Error("The recording summary is missing valid counters.");
     for(let i=0;i<log.samples.length;i++){
         const r=log.samples[i];
         if(!r || r.index!==i || !meterInteger(r.current_ua) || !meterInteger(r.voltage_uv) ||
@@ -187,18 +172,6 @@ function validateRaw(log) {
             throw Error("The recording has an invalid or out-of-order reading.");
     }
 }
-function reviewRaw(log) {
-    validateRaw(log);
-    const meta=log.metadata;
-    const last=log.samples[log.samples.length-1];
-    if(last.charge_uah===meta.final_charge_uah && last.energy_uwh===meta.final_energy_uwh)return true;
-    if(!kmStage("Final totals differ",0,0))return false;
-    const totals=(q,e)=>q.toLocaleString("en-US")+" µAh   ·   "+e.toLocaleString("en-US")+" µWh";
-    return kmConfirm("Last reading    "+totals(last.charge_uah,last.energy_uwh)+"\n"+
-        "Meter summary    "+totals(meta.final_charge_uah,meta.final_energy_uwh)+"\n"+
-        "Save both sets of totals unchanged in the JSON file?");
-}
-
 function download(job) {
     const graph=job.kind==="graph";
     const rawGraph=graph && job.rawGraph;
@@ -247,15 +220,14 @@ function download(job) {
            parsed.samples.length!==current.sample_count || !parsed.samples.length)
             throw Error("The recording changed or the transfer was incomplete.");
         let text=original;
+        if(!csv)validateRaw(parsed);
         const tracks=graph?counterTracks(parsed):undefined;
-        if(rawGraph)validateRaw(parsed);
-        else if(csv){
+        if(csv){
             kmStage("Converting to CSV",0,current.sample_count);
             text=makeCsv(parsed,(n,total)=>{
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
             },tracks);
         }
-        else if(!reviewRaw(parsed))return {cancelled:true};
         const issue=rawGraph?kmRawGraph(original,tracks.events):graph?kmGraph(text,tracks.events):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};
