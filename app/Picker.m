@@ -227,7 +227,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     if(usb && !question && !cancelling)
         timing=kmUSBTiming(done,total,[p[@"start"] doubleValue],[p[@"last"] doubleValue],now);
     if(timing.waiting)stage=done?@"Waiting for more USB data":@"Waiting for the first readings";
-    self.phase.stringValue=cancelling?@"Cancelling…":question?@"Recording changed":stage;
+    BOOL review=question && [stage isEqual:@"Final totals differ"];
+    if(review)self.confirmButton.title=@"Save Raw JSON";
+    self.phase.stringValue=cancelling?@"Cancelling…":(question && !review)?@"Recording changed":stage;
     self.percent.stringValue=measured && !cancelling?[NSString stringWithFormat:@"%d%%",done*100/total]:@"";
     // Keep a separate activity signal so the bar can stay at the real count.
     BOOL showActivity=(usb || cancelling) && !question;

@@ -113,6 +113,28 @@ function command(args) {
 function same(a,b) {
     return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
 }
+// Only a final total discrepancy is reviewable. Never synthesize, scale or
+// reserialize raw readings. Save the unmodified helper response on approval.
+function reviewRaw(log) {
+    const integer=x=>Number.isInteger(x) && x>=-2147483648 && x<=2147483647;
+    const meta=log.metadata;
+    if(!integer(meta.final_charge_uah) || !integer(meta.final_energy_uwh))
+        throw Error("The recording summary is missing valid counters.");
+    for(let i=0;i<log.samples.length;i++){
+        const r=log.samples[i];
+        if(!r || r.index!==i || !integer(r.current_ua) || !integer(r.voltage_uv) ||
+           !integer(r.charge_uah) || !integer(r.energy_uwh))
+            throw Error("The recording has an invalid or out-of-order reading.");
+    }
+    const last=log.samples[log.samples.length-1];
+    if(last.charge_uah===meta.final_charge_uah && last.energy_uwh===meta.final_energy_uwh)return true;
+    if(!kmStage("Final totals differ",0,0))return false;
+    const totals=(q,e)=>q.toLocaleString("en-US")+" µAh   ·   "+e.toLocaleString("en-US")+" µWh";
+    return kmConfirm("Last reading    "+totals(last.charge_uah,last.energy_uwh)+"\n"+
+        "Meter summary    "+totals(meta.final_charge_uah,meta.final_energy_uwh)+"\n"+
+        "Save both sets of totals unchanged in the JSON file?");
+}
+
 function download(job) {
     const graph=job.kind==="graph";
     const device=job.device, csv=graph || job.csv, selected=job.item;
@@ -122,7 +144,7 @@ function download(job) {
         kmStage(attempt?"Reconnecting to meter":"Checking recording",0,current.sample_count);
         let original;
         try {
-            original=command(route(device).concat(["download","--progress"],csv?["--for-csv"]:[],
+            original=command(route(device).concat(["download","--progress"],csv?["--for-csv"]:["--review-counters"],
                 ["--index",slot,"--format","json","--expected-name="+current.filename,
                  "--expected-samples="+current.sample_count,"--expected-interval="+current.interval_ms]));
         } catch(e) {
@@ -163,6 +185,7 @@ function download(job) {
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
             });
         }
+        else if(!reviewRaw(parsed))return {cancelled:true};
         const issue=graph?kmGraph(text):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};

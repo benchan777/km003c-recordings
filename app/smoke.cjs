@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"),vm=require("node:vm");
 const code=fs.readFileSync(__dirname+"/Native.js","utf8");
-const device={bus:"1",address:7,serial:"A'B"},item={filename:"A04.d",interval_ms:1000,sample_count:4376};
+const device={bus:"1",address:7,serial:"A'B"},item={filename:"A04.d",interval_ms:1000,sample_count:4376,final_charge_uah:0,final_energy_uwh:0};
 const samples=Array.from({length:4376},(_,index)=>({index,voltage_uv:10000000,current_ua:1000000,charge_uah:0,energy_uwh:0}));
 const job={kind:"export",index:1,device,item,csv:true};
 function test(options={}){
@@ -35,6 +35,23 @@ assert.deepEqual(good.stages.at(-1),["Converting to CSV",4376,4376]);
 assert.equal(good.stages.filter(([s])=>s==="Converting to CSV").length,19);
 const raw=test({job:{csv:false}});
 assert(!raw.calls[0].includes("--for-csv"));assert.equal(raw.files[0],raw.log);
+assert(raw.calls[0].includes("--review-counters"));assert.equal(raw.questions.length,0);
+const negative={index:0,voltage_uv:11966000,current_ua:-216000,charge_uah:-1721211,energy_uwh:-20405210};
+const differing={filename:"A06.d",interval_ms:1000,sample_count:1,final_charge_uah:-1721221,final_energy_uwh:-20405332};
+const review={job:{csv:false,item:differing},item:differing,samples:[negative]};
+const no=test(review);assert(no.result.cancelled);assert(!no.files.length);
+const yes=test({...review,approve:true});
+assert.equal(yes.calls.length,1);assert.equal(yes.questions.length,1);
+assert.equal(yes.files[0],yes.log);assert.equal(yes.stages.at(-1)[0],"Final totals differ");
+for(const n of ["-1,721,211","-20,405,210","-1,721,221","-20,405,332"])assert(yes.questions[0].includes(n));
+const negCsv=test({...review,job:{csv:true,item:differing}});
+assert.equal(negCsv.questions.length,0);assert(negCsv.files[0].includes("11.966,-0.216,-2.58466,-55.3981"));
+for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},{item:{...differing,final_charge_uah:null}},
+    {samples:[{...negative,current_ua:null}]},{errors:["Invalid packet"]}]){
+    const r=test({...review,...changes,approve:true});
+    assert(r.result.error);assert(!r.files.length);assert(!r.questions.length);
+}
+console.log("Signed JSON totals, single-download review, cancellation and signed CSV passed.");
 for(const opts of [{samples:samples.slice(1)},{samples:[...samples].reverse()},{item:{...item,filename:"B.d"}},
     {cancel:true},{exists:true},{errors:["timed out","timed out"]},{errors:["bad packet"]}]){
     const r=test(opts);assert(r.result.error);assert.equal(r.files.length,0);

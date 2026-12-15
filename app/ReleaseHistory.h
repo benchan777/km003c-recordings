@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.10.1", @21, @"Review raw JSON totals",
+          @"If the final reading and meter summary disagree, compare both sets of counters and choose Save Raw JSON to keep them unchanged, or cancel. CSV exports still use the signed readings."],
         @[@"1.10.0", @20, @"Release history",
           @"Open What’s New in About to see what changed in every Mac release. The history is available offline, even without a meter."],
         @[@"1.9.0", @19, @"Storage totals and USB details",

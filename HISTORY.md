@@ -262,3 +262,12 @@ Open What’s New in About to see what changed in each Android version. The hist
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.5.0.apk`
 - SHA-256 `a9c7de2c744ff95d97a6eb4e1c73e51c0b560d1ccc4c3ee1725732ba4f44810c`
+
+## Mac 1.10.1 · Review raw JSON totals
+
+If the final reading and meter summary disagree, compare both sets of counters and choose Save Raw JSON to keep them unchanged, or cancel. CSV exports still use the signed readings.
+
+- Build 21 · `mac-v1.10.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.10.1.zip`
+- SHA-256 `17d7133ed2af2d9eddeb4eef3a34abcbf0858eebdefc4f0f8a03aba47c5ed4fd`
