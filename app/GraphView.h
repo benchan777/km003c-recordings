@@ -105,7 +105,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSSegmentedControl *_timeZoom;
     NSPopUpButton *_axisButton;
     NSMenuItem *_rangeItem;
-    KMLimits _limits[6],_autoLimits[6];
+    KMLimits _limits[6],_autoLimits[6],_otherLimits[6];
+    BOOL _otherFullRange;
     NSTextField *_minimum[6],*_maximum[6],*_axisError;
     BOOL _clearHidden;
     NSTrackingArea *_tracking;
@@ -206,6 +207,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         [_timeZoom setToolTip:@"Zoom in on the timeline (+)" forSegment:1];
         [_timeZoom setToolTip:@"Show the entire timeline (0)" forSegment:2];
         place(controls,_timeZoom,-9,6,146,28);
+        _otherFullRange=!_rawMeter && _g.resetCount;
         if(_rawMeter && _g.resetCount)[self toggleRange:nil];
         else [self refresh:YES];
     }
@@ -219,8 +221,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _mode.selectedSegment=_rawMeter?1:0;
     _jump.title=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
                  _g.resetCount,_g.resetCount==1?@"":@"s"];
-    _fullRange=_rawMeter && _g.resetCount;
-    memset(_limits,0,sizeof _limits);
+    BOOL previous=_fullRange;
+    _fullRange=_otherFullRange;_otherFullRange=previous;
+    for(int i=0;i<6;i++){
+        KMLimits scale=_limits[i];
+        _limits[i]=_otherLimits[i];_otherLimits[i]=scale;
+    }
     for(int i=0;i<6;i++)_overview[i]=nil;
     [self refresh:YES];
     [self.window makeFirstResponder:self];

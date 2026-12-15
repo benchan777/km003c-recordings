@@ -174,7 +174,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
 @property(nonatomic,strong) NSButton *primary,*graphButton,*rawGraphButton;
-@property(nonatomic,copy) NSArray<NSString *> *rows, *actions;
+@property(nonatomic,copy) NSArray<NSString *> *rows;
+@property(nonatomic,copy) NSString *primaryTitle;
 @property(nonatomic,copy) NSString *back, *detailsHeading;
 @property(nonatomic,strong) NSDictionary<NSString *,NSTextField *> *detailFields;
 @property(nonatomic,copy) NSArray<NSString *> *detailKeys;
@@ -314,6 +315,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         if(!self.rows.count || ![request[@"kind"] isEqual:@"devices"])
             self.primary.title=self.rows.count?@"Reading…":@"Scanning…";
         self.table.enabled=NO;
+        self.graphButton.enabled=self.rawGraphButton.enabled=NO;
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
@@ -332,7 +334,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                 // Returning to the cached meter page should not rebuild the same view
                 // a second time when the asynchronous scan finds no change.
                 if(!self.status.length && [reply[@"devices"] isEqual:self.meters]){
-                    self.primary.title=self.actions.firstObject;
+                    self.primary.title=self.primaryTitle;
                     self.primary.enabled=YES;
                     self.table.enabled=YES;
                     [self.window makeFirstResponder:self.table?:self.primary];
@@ -432,19 +434,19 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)viewRecording:(id)sender {
     if(self.job || self.window.attachedSheet || self.catalogView || self.devices || self.storage)return;
-    [self transferRecording:YES rawGraph:sender==self.rawGraphButton];
+    [self transferRecording:YES raw:sender==self.rawGraphButton];
 }
-- (void)transferRecording:(BOOL)graph rawGraph:(BOOL)rawGraph {
+- (void)transferRecording:(BOOL)graph raw:(BOOL)raw {
     if(self.selection<0 || self.selection>=(NSInteger)self.entries.count)return;
     self.loadTicket++;
     self.initial=self.selection;
-    BOOL csv=!rawGraph;
+    BOOL csv=!raw;
     NSDictionary *item=self.entries[self.initial];
-    if(csv && [item[@"interval_ms"] integerValue]<=0) {
+    if((csv || graph) && [item[@"interval_ms"] integerValue]<=0) {
         self.status=@"The meter did not save a valid interval. Try Raw JSON.";
         [self render];return;
     }
-    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv),@"rawGraph":@(rawGraph)};
+    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv),@"rawGraph":@(graph && raw)};
     if(graph) {
         [self run:request destination:nil];
         return;
@@ -570,8 +572,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.initial=self.selection;
         self.device=self.meters[self.selection];
         [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
-    } else if([action isEqual:@"Export…"]) [self transferRecording:NO rawGraph:NO];
-    else if([action isEqual:@"Back to Devices"]) {
+    } else if([action isEqual:@"Back to Devices"]) {
         self.devices=YES;self.storage=NO;self.status=nil;self.savedCSV=nil;
         NSUInteger index=[self.meters indexOfObject:self.device];
         self.initial=index==NSNotFound?0:(NSInteger)index;
@@ -673,13 +674,11 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     return NSTerminateNow;
 }
 - (void)onButton:(NSButton *)sender {
-    NSInteger i=sender.tag;
-    if(i<0 || i>=(NSInteger)self.actions.count) return;
-    if(self.storage && i==0 && self.selection>=0 && self.data[@"records"]) {
+    if(self.storage && self.selection>=0 && self.data[@"records"]) {
         [self showDetails:self.data[@"records"][self.selection]];
         return;
     }
-    [self navigate:self.actions[i]];
+    [self navigate:self.primaryTitle];
 }
 - (void)onDoubleClick:(id)sender {
     if(self.table.clickedRow<0 || self.job)return;
@@ -943,8 +942,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [self.window makeFirstResponder:self.table];
 }
 - (void)addButtons:(NSView *)root {
-    if(!self.devices && !self.storage)return;
-    self.primary=button(self.actions.firstObject,self,@selector(onButton:));
+    if(!self.primaryTitle)return;
+    self.primary=button(self.primaryTitle,self,@selector(onButton:));
     self.primary.keyEquivalent=@"\r";
     place(root,self.primary,-22,-18,MAX(112,self.primary.intrinsicContentSize.width+14),36);
 }
@@ -986,7 +985,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)storagePage:(id)sender { [self navigate:@"Browse Storage"]; }
 - (void)exportItem:(NSMenuItem *)sender {
     if(self.job || self.catalogView || self.window.attachedSheet || self.devices || self.storage)return;
-    [self transferRecording:NO rawGraph:sender.tag==1];
+    [self transferRecording:NO raw:sender.tag==1];
 }
 - (void)rowGraph:(NSMenuItem *)sender {
     [self viewRecording:sender.tag?self.rawGraphButton:self.graphButton];
@@ -995,9 +994,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSMenu *menu=[[NSMenu alloc] initWithTitle:@"Export"];
     NSArray *names=@[@"Export CSV…",@"Export Raw JSON…",@"View Graph",@"Raw Graph"];
     NSArray *symbols=@[@"tablecells",@"curlybraces",@"chart.xyaxis.line",@"waveform"];
-    for(NSInteger i=context?3:1;i>=0;i--){
-        if(i==1 && context)[menu addItem:NSMenuItem.separatorItem];
-        NSInteger k=i^1;
+    for(NSNumber *index in (context?@[@2,@3,@0,@1]:@[@0,@1])){
+        NSInteger k=index.integerValue;
+        if(k==0 && context)[menu addItem:NSMenuItem.separatorItem];
         NSMenuItem *item=[menu addItemWithTitle:names[k] action:k>1?@selector(rowGraph:):@selector(exportItem:) keyEquivalent:@""];
         item.target=self;item.tag=k%2;item.image=symbol(symbols[k],14);
     }
@@ -1052,6 +1051,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     toolbar.delegate=self;
     toolbar.displayMode=NSToolbarDisplayModeIconOnly;
     self.window.toolbar=toolbar;
+    self.window.titlebarSeparatorStyle=NSTitlebarSeparatorStyleAutomatic;
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)notice {
     self.info=NSBundle.mainBundle.infoDictionary;
@@ -1095,17 +1095,15 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
         self.back=@"Quit";
-        self.actions=self.rows.count?@[@"List Recordings",@"Refresh",self.back]:@[@"Refresh",self.back];
+        self.primaryTitle=self.rows.count?@"List Recordings":@"Refresh";
         self.data=@{@"status":self.status?:@"",@"devices":self.rows};
     } else {
         self.rows=[self.records valueForKey:@"name"];
         self.back=self.storage?@"Back":@"Back to Devices";
-        self.actions=self.storage?(self.rows.count?@[@"Details",self.back]:@[self.back]):
-            (self.rows.count?@[@"Export…",@"Browse Storage",self.back]:@[@"Browse Storage",self.back]);
-        NSMutableDictionary *data=[@{@"status":self.storage?@"":(self.status?:@""),
+        self.primaryTitle=self.storage?(self.rows.count?@"Details":self.back):nil;
+        self.data=@{@"status":self.storage?@"":(self.status?:@""),
             @"savedCSV":self.savedCSV?:@"",@"records":self.records,
-            @"meter":[@"POWER-Z KM003C · " stringByAppendingString:self.device[@"label"]]} mutableCopy];
-        self.data=data;
+            @"meter":self.device[@"label"]?:@"KM003C"};
     }
     BOOL list=self.devices?self.rows.count>1:self.rows.count>0;
     BOOL connected=!self.devices||self.rows.count>0;
@@ -1122,8 +1120,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSString *detail=@"USB-C power meter";
     if(self.devices && self.rows.count==1) detail=[self.data[@"devices"] firstObject];
     if(self.devices && self.rows.count>1) detail=@"Multiple meters detected";
-    if(!self.devices) detail=[[self.data[@"meter"] componentsSeparatedByString:@" · "] count]>1?
-            [[self.data[@"meter"] componentsSeparatedByString:@" · "] lastObject]:@"Read-only access";
+    if(!self.devices)detail=self.data[@"meter"];
     NSTextField *identity=text(detail,13,NSFontWeightRegular,muted());
     identity.toolTip=detail;
     place(hero,identity,43,39,self.storage?194:-24,21);

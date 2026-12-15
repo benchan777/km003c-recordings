@@ -36,8 +36,8 @@ baseline contributes zero for that interval. Every row, including the last, uses
 the sample counters. The meter summary has no effect on CSV or View Graph. Changes to the counters
 between stored readings cannot always be recovered.
 
-This build requires Apple Silicon and macOS 12 or later. It was
-cross-built and is not Apple-notarized. Apple explains first-launch checks at:
+This build requires Apple Silicon and macOS 12 or later. It is
+ad hoc signed and has no Apple notarization. Apple explains first-launch checks at:
 https://support.apple.com/en-us/102445
 Never disable Gatekeeper or other Mac security features.
 
