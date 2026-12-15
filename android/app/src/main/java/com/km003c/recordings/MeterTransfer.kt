@@ -3,10 +3,6 @@ package com.km003c.recordings
 import java.io.ByteArrayOutputStream
 import kotlin.math.ceil
 
-data class Counters(val chargeUah: Int, val energyUwh: Int)
-
-data class MeterTotals(val last: Counters, val summary: Counters)
-
 class MeterGraph(val recording: Recording, val data: GraphData, export: () -> ByteArray) {
     val csv: ByteArray by lazy(export)
 }
@@ -51,15 +47,6 @@ class MeterTransfer(
     val name: String,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
-    @Volatile
-    var totals: MeterTotals? = null
-        private set
-
-    // Called once by the native reader after a successful download.
-    fun recordTotals(charge: Int, energy: Int, finalCharge: Int, finalEnergy: Int) {
-        totals = MeterTotals(Counters(charge, energy), Counters(finalCharge, finalEnergy))
-    }
-
     val started = clock()
     @Volatile
     var state = TransferSnapshot("Checking recording", 0, 0, started, started)

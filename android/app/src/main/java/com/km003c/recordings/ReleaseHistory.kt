@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.9.2",
+            17,
+            "Totals from stored samples",
+            "CSV and View graph use the saved Wh and Ah through the last sample. Reset and reversal corrections still apply. Raw JSON preserves the separate meter summary without a mismatch prompt.",
+        ),
+        Release(
             "1.9.1",
             16,
             "Energy and charge in both directions",

@@ -140,19 +140,6 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     var pendingSave by mutableStateOf<ExportDocument?>(null)
         private set
 
-    class RawReview(val recording: Recording, val totals: MeterTotals, val bytes: ByteArray, val custom: Boolean)
-
-    var review by mutableStateOf<RawReview?>(null)
-        private set
-
-    fun resolveReview(accept: Boolean) {
-        val pending = review ?: return
-        review = null
-        if (accept) runTask("Saving raw JSON…") {
-            save(pending.recording, true, pending.bytes, pending.custom)
-        } else resumeCatalog()
-    }
-
     var change by mutableStateOf<Change?>(null)
         private set
 
@@ -213,7 +200,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     private var deferredCatalog = false
 
     private fun resumeCatalog() {
-        if (deferredCatalog && pendingSave == null && review == null && status == null && graph == null) {
+        if (deferredCatalog && pendingSave == null && status == null && graph == null) {
             deferredCatalog = false
             if (granted) sync(true)
         }
@@ -276,7 +263,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             if (next == null) {
                 if (refresh) problem = "No KM003C found. Check the cable and use the HID/PC port."
             } else if (allowed) {
-                if (status == null && pendingSave == null && review == null && graph == null) load(next)
+                if (status == null && pendingSave == null && graph == null) load(next)
                 else deferredCatalog = true
             } else if (!allowed && refresh) {
                 awaiting = next.deviceName
@@ -295,7 +282,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun runTask(label: String, job: suspend () -> Unit) {
-        if (status != null || pendingSave != null || review != null) return
+        if (status != null || pendingSave != null) return
         status = label
         problem = null
         viewModelScope.launch {
@@ -420,22 +407,17 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                     }
                 }
             monitor.checkActive()
-            val totals = checkNotNull(monitor.totals) { "Missing meter totals. Try again." }
             if (view && raw) {
                 monitor.update("Preparing raw graph")
                 val model = withContext(Dispatchers.Default) {
-                    rawPreviewRecording(r, Samples(bytes, r.count, totals.summary), monitor::checkActive)
+                    rawPreviewRecording(r, Samples(bytes, r.count), monitor::checkActive)
                 }
                 monitor.checkActive()
                 preview = model
                 graph = model.data
                 return@runTask
             }
-            if (raw && totals.last != totals.summary) {
-                review = RawReview(r, totals, bytes, custom)
-                return@runTask
-            }
-            val samples = if (raw) null else Samples(bytes, r.count, totals.summary)
+            val samples = if (raw) null else Samples(bytes, r.count)
             val content =
                 if (samples == null) bytes
                 else

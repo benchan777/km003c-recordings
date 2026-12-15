@@ -7,10 +7,6 @@ import kotlin.math.abs
 internal class CounterTrack(raw: LongArray) {
     val values = LongArray(raw.size)
     val events = mutableListOf<Int>()
-    private val last = raw.last()
-    private val lastStep = if (raw.size > 1) abs(last - raw[raw.lastIndex - 1]) else 0L
-    private var adjusted = false
-
     init {
         values[0] = abs(raw[0])
         var i = 1
@@ -36,7 +32,6 @@ internal class CounterTrack(raw: LongArray) {
                 if (rebound != null) {
                     for (j in i until rebound) values[j] = values[i - 1]
                     values[rebound] = values[i - 1] + abs(raw[rebound] - before)
-                    adjusted = true
                     i = rebound + 1
                     continue
                 }
@@ -53,21 +48,7 @@ internal class CounterTrack(raw: LongArray) {
             if (reset || jump || (descending && !approachingZero && i < raw.lastIndex &&
                     abs(raw[i + 1]) < now && now > 0 && abs(raw[i + 1]) > 0)) events.add(i)
             values[i] = values[i - 1] + increment
-            if (values[i] != now) adjusted = true
             i++
         }
-    }
-
-    fun finalValue(summary: Int?): Long {
-        val total = values.last()
-        if (summary == null) return total
-        val end = abs(summary.toLong())
-        if (values.size == 1) return end
-        if (!adjusted) return if (end < values[values.lastIndex - 1]) total else end
-        // Some firmware totals already cover the full recording. Otherwise
-        // append only a small signed increment after the final stored sample.
-        if (end >= total && total > abs(last)) return end
-        val tail = abs(summary.toLong() - last)
-        return if (tail <= 8 * maxOf(10L, lastStep) && (end != 0L || last == 0L)) total + tail else total
     }
 }

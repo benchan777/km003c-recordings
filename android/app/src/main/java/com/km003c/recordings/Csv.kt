@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 
 /** Little-endian records returned by OfflineLog.to_bytes after USB validation. */
-class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? = null) {
+class Samples(bytes: ByteArray, val count: Int) {
     private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
 
     init {
@@ -31,7 +31,7 @@ class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? =
     private val charge by lazy { track(2) }
     val resets by lazy { (energy.events + charge.events).distinct().sorted() }
 
-    // Read meter integers directly. The summary belongs only to CSV export.
+    // Read meter integers directly. Keep the original reading even when a counter jumps.
     fun rawGraph(name: String, ms: Int, check: () -> Unit): GraphData {
         require(ms in 1..255000)
         val rows = List(count) { i ->
@@ -55,13 +55,11 @@ class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? =
         out.write(
             "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n"
         )
-        val finalWh = energy.finalValue(summary?.energyUwh)
-        val finalAh = charge.finalValue(summary?.chargeUah)
         for (i in 0 until count) {
             val v = field(i, 0) / 1e6
             val a = field(i, 1) / 1e6
-            val ah = BigDecimal.valueOf(if (i == count - 1) finalAh else charge.values[i], 6).toPlainString()
-            val wh = BigDecimal.valueOf(if (i == count - 1) finalWh else energy.values[i], 6).toPlainString()
+            val ah = BigDecimal.valueOf(charge.values[i], 6).toPlainString()
+            val wh = BigDecimal.valueOf(energy.values[i], 6).toPlainString()
             val vd = shown(abs(v))
             val ad = shown(abs(a))
             val power = compact(vd.toDouble() * ad.toDouble())

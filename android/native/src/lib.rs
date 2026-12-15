@@ -43,16 +43,6 @@ fn output(log: OfflineLog, raw: bool) -> Vec<u8> {
     buf
 }
 
-fn totals(log: &OfflineLog) -> Result<[i32; 4]> {
-    let last = log.samples.last().ok_or("Empty recording.")?.raw();
-    Ok([
-        last.charge_uah,
-        last.energy_uwh,
-        log.metadata.final_charge_raw_uah(),
-        log.metadata.final_energy_raw_uwh(),
-    ])
-}
-
 #[cfg(target_os = "android")]
 mod bridge {
     use super::*;
@@ -74,11 +64,11 @@ mod bridge {
         raw: bool,
         blocks: bool,
         counts: &std::cell::Cell<(usize, usize)>,
-    ) -> Result<(Vec<u8>, Option<[i32; 4]>)> {
+    ) -> Result<Vec<u8>> {
         let mut meter = UsbStage::Open.run(KM003C::from_android_fd(fd)).await?;
         let entries = UsbStage::Catalog.run(meter.request_log_metadata()).await?;
         if key.is_empty() {
-            return Ok((catalog(&entries), None));
+            return Ok(catalog(&entries));
         }
         let (index, entry) = selected(entries, &key)?;
         counts.set((0, usize::from(entry.sample_count)));
@@ -96,8 +86,10 @@ mod bridge {
         };
         let log = UsbStage::Download.run(download).await?;
         drop(meter);
-        let counters = totals(&log)?;
-        Ok((output(log, raw), Some(counters)))
+        if log.samples.is_empty() {
+            return Err("Empty recording.".into());
+        }
+        Ok(output(log, raw))
     }
 
     #[unsafe(no_mangle)]
@@ -126,14 +118,7 @@ mod bridge {
                 timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     tokio::select! {
-                        value=&mut work => {
-                            let (payload,counters)=value?;
-                            if let Some([q,e,fq,fe])=counters {
-                                env.call_method(&monitor,"recordTotals","(IIII)V",
-                                    &[q.into(),e.into(),fq.into(),fe.into()]).map_err(|e|e.to_string())?;
-                            }
-                            return Ok(payload)
-                        },
+                        value=&mut work => return value,
                         _=timer.tick() => {
                             let (done,total)=counts.get();
                             let keep=env.call_method(&monitor,"report","(II)Z",
@@ -217,20 +202,12 @@ mod tests {
         );
         let reviewed =
             OfflineLog::decode_with_counters(m.clone(), &data, FinalCounters::Preserve).unwrap();
-        assert_eq!(
-            totals(&reviewed).unwrap(),
-            [
-                398440,
-                4745834,
-                m.final_charge_raw_uah(),
-                m.final_energy_raw_uwh()
-            ]
-        );
         let raw: serde_json::Value = serde_json::from_slice(&output(reviewed, true)).unwrap();
         assert_eq!(
             raw["metadata"]["final_energy_uwh"],
             m.final_energy_raw_uwh()
         );
+        assert_eq!(raw["metadata"]["final_charge_uah"], m.final_charge_raw_uah());
         assert_eq!(raw["samples"][0]["charge_uah"], 398440);
         let log = OfflineLog::decode_with_counters(m, &data, FinalCounters::Preserve).unwrap();
         assert_eq!(output(log.clone(), false), data);

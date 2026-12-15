@@ -37,13 +37,15 @@ class ChartTest {
         repeat(140) { i ->
             b.putInt(11901119 + i * 57)
                 .putInt(if (i == 0) 0 else (if (i % 3 == 0) -1 else 1) * (1934120 + i * 101))
-                .putLong(0)
+                .putInt(-123 - i * 80).putInt(-456 - i * 912)
         }
         val r = Recording("A05.d", 140, 5000, "test")
         val loaded = previewRecording(r, compatibleCSV(Samples(b.array(), 140), r.ms))
-        assertArrayEquals(javaClass.getResourceAsStream("/mac-magnitude.csv")!!.readBytes(), loaded.csv)
+        assertArrayEquals(javaClass.getResourceAsStream("/mac-counters.csv")!!.readBytes(), loaded.csv)
         assertEquals("A05.d", loaded.data.name)
         assertEquals(695000L, loaded.data.rows.last().ms)
+        assertEquals("0.127224", loaded.data.rows.last().raw[4])
+        assertEquals("0.011243", loaded.data.rows.last().raw[5])
         assertEquals("23.0165", loaded.data.rows[1].raw[2])
         assertEquals("1.934", loaded.data.rows[3].raw[1])
         assertThrows(IllegalArgumentException::class.java) {

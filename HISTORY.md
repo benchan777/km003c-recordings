@@ -442,3 +442,12 @@ CSV and View Graph use the saved Wh and Ah through the last sample. Reset and re
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.14.2.zip`
 - SHA-256 `15bd1020ab88a334f10b003c7501c35975472d12e931c883e22868a0c964ec84`
+
+## Android 1.9.2 · Totals from stored samples
+
+CSV and View graph use the saved Wh and Ah through the last sample. Reset and reversal corrections still apply. Raw JSON preserves the separate meter summary without a mismatch prompt.
+
+- Build 17 · `android-v1.9.2`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.9.2.apk`
+- SHA-256 `7dd6eb4f19bb18e8aa1349ece29bf08037700691e8d11ebc3db3a54b642756ba`
