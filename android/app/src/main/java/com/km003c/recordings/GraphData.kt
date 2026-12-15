@@ -32,9 +32,17 @@ class GraphData(val name: String, val rows: List<Reading>) {
     val minSpan =
         (1..rows.lastIndex).minOfOrNull { rows[it].ms - rows[it - 1].ms }?.toDouble() ?: 1.0
 
-    // A one-row plot uses a 1 ms drawing width but has no actual duration.
-    // Measure the entire visible window even when its edges fall between samples.
-    fun spanMillis(window: Viewport) = if (rows.size == 1) 0L else window.width.roundToLong()
+    // Round the displayed width once so it stays steady while panning. Keep
+    // the labels within the recording and make the displayed times add up.
+    fun visibleTimes(window: Viewport): VisibleTimes {
+        val first = (rows.first().ms + 500) / 1000
+        val last = (rows.last().ms + 500) / 1000
+        if (rows.size == 1 || window.width >= full.width) return VisibleTimes(first, last)
+        val width = (window.width / 1000).roundToLong().coerceAtMost(last - first)
+        val start = if (window.end >= full.end) last - width
+            else (window.start / 1000).roundToLong().coerceIn(first, last - width)
+        return VisibleTimes(start, start + width)
+    }
 
     fun nearest(ms: Double): Int {
         val result = rows.binarySearch { it.ms.toDouble().compareTo(ms) }
@@ -149,16 +157,17 @@ fun readGraph(input: Reader, name: String): GraphData {
     return GraphData(name, rows).also { it.allBands }
 }
 
-// Explicit units for the selected reading and the visible time span.
-// The plot ticks keep their compact clock format.
-internal fun graphDuration(ms: Long): String = buildString {
-    val seconds = ms / 1000
+// Only the readouts use whole seconds. Gestures and sample lookups use milliseconds.
+data class VisibleTimes(val start: Long, val end: Long) {
+    val width get() = end - start
+    fun tick(index: Int, steps: Int): Long =
+        if (steps == 0) start else start + (width * index + steps / 2) / steps
+}
+
+internal fun graphDuration(seconds: Long): String = buildString {
     if (seconds >= 3600) append(seconds / 3600).append("h ")
     if (seconds >= 60) append(seconds / 60 % 60).append("m ")
-    append(seconds % 60)
-    val fraction = ms % 1000
-    if (fraction != 0L) append('.').append(fraction.toString().padStart(3, '0').trimEnd('0'))
-    append('s')
+    append(seconds % 60).append('s')
 }
 
 fun elapsed(ms: Long, precise: Boolean = true): String {

@@ -14,6 +14,29 @@ class GraphTest {
         )
 
     @Test
+    fun timeReadouts() {
+        assertEquals("0s", graphDuration(0))
+        assertEquals("59s", graphDuration(59))
+        assertEquals("1m 0s", graphDuration(60))
+        assertEquals("4m 34s", graphDuration(274))
+        assertEquals("1h 8m 51s", graphDuration(4131))
+        assertEquals("25h 0m 0s", graphDuration(90000))
+        val one = graph(8500)
+        assertEquals(VisibleTimes(9, 9), one.visibleTimes(one.full))
+        val d = graph(3000, 4000, 5700, 11001)
+        assertEquals(VisibleTimes(3, 11), d.visibleTimes(d.full))
+        val zoom = d.transform(d.full, 2f, .5f, .5f)
+        assertEquals(VisibleTimes(5, 9), d.visibleTimes(zoom))
+        assertEquals(VisibleTimes(3, 7), d.visibleTimes(d.centered(1, zoom)))
+        assertEquals(VisibleTimes(5, 7), d.visibleTimes(d.section(.25, .50)))
+        val fractional = d.visibleTimes(Viewport(4900.0, 3500.0))
+        assertEquals(4L, fractional.width)
+        assertEquals(VisibleTimes(7, 11), d.visibleTimes(Viewport(7501.0, 3500.0)))
+        assertEquals(listOf(5L, 7L, 9L), (0..2).map { fractional.tick(it, 2) })
+        assertEquals(9L, one.visibleTimes(one.full).tick(0, 0))
+    }
+
+    @Test
     fun exportedMacFile() {
         val d = readGraph(javaClass.getResourceAsStream("/mac.csv")!!.reader(), "Mac")
         assertEquals(140, d.rows.size)

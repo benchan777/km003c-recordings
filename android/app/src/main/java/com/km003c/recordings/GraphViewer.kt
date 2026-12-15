@@ -198,6 +198,12 @@ fun GraphViewer(
         prefs.edit().putInt("traces", mask).apply()
     }
     val zoomed = window.width < data.full.width
+    val times = data.visibleTimes(window)
+    val off = when {
+        fullRange -> "All readings shown"
+        bands.clipped > 0 -> "${bands.clipped} off scale"
+        else -> ""
+    }
     val density = LocalDensity.current
     val controls: @Composable RowScope.(Boolean) -> Unit = { compact ->
         Column(
@@ -205,7 +211,7 @@ fun GraphViewer(
             horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
-                graphDuration(point.ms),
+                graphDuration((point.ms + 500) / 1000),
                 color = Cursor,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = with(density) { 15.dp.toSp() },
@@ -219,6 +225,17 @@ fun GraphViewer(
                 color = Pale,
                 maxLines = 1,
             )
+        }
+        if (!compact && off.isNotEmpty()) {
+            TextButton(
+                onClick = { fullRange = !fullRange },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(off, color = if (fullRange) Pale else Cursor, fontSize = 11.sp, lineHeight = 15.sp)
+                    Text(if (fullRange) "Focus scale" else "Full range", color = Trace, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
         }
         IconButton(
             onClick = { zoom(.5f) },
@@ -362,28 +379,37 @@ fun GraphViewer(
                     Modifier.height(if (compact) 37.dp else 48.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val clipped = bands.clipped
-                    val off =
-                        if (fullRange) "All readings shown"
-                        else if (clipped > 0) clipped.toString() + " off scale" else ""
-                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                        Text(
-                            if (zoomed) "Visible span" else "Total duration",
-                            color = Pale,
-                            fontSize = with(density) { 11.dp.toSp() },
-                            lineHeight = with(density) { 14.dp.toSp() },
-                            maxLines = 1,
-                        )
-                        Text(
-                            graphDuration(data.spanMillis(window)),
-                            color = if (zoomed) Trace else PaleText,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = with(density) { 13.dp.toSp() },
-                            lineHeight = with(density) { 17.dp.toSp() },
-                            maxLines = 1,
-                        )
+                    Row(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                        val fields = listOf("Start" to times.start, "End" to times.end, "Width" to times.width)
+                        fields.forEachIndexed { i, (label, seconds) ->
+                            val alignment = when (i) {
+                                0 -> Alignment.Start
+                                1 -> Alignment.CenterHorizontally
+                                else -> Alignment.End
+                            }
+                            Column(
+                                Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                                horizontalAlignment = alignment,
+                            ) {
+                                Text(
+                                    label, color = Pale,
+                                    fontSize = with(density) { 11.dp.toSp() },
+                                    lineHeight = with(density) { 14.dp.toSp() },
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    graphDuration(seconds),
+                                    color = if (i == 2 && zoomed) Trace else PaleText,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = with(density) { 13.dp.toSp() },
+                                    lineHeight = with(density) { 17.dp.toSp() },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
-                    if (off.isNotEmpty()) {
+                    if (compact) Spacer(Modifier.width(24.dp))
+                    if (compact && off.isNotEmpty()) {
                         Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
                         TextButton(
                             onClick = { fullRange = !fullRange },
@@ -395,7 +421,7 @@ fun GraphViewer(
                                 fontSize = 13.sp,
                             )
                         }
-                    } else Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
+                    } else if (compact) Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
                 }
                 if (!compact && height >= 658.dp) {
                     Text(
@@ -451,7 +477,7 @@ private class PlotArea(val axes: List<TraceAxis>, width: Float, height: Float, v
     fun y(f: Float) = top + (bottom - top) * f
 }
 
-private fun DrawScope.drawGrid(area: PlotArea, window: Viewport, single: Boolean) {
+private fun DrawScope.drawGrid(area: PlotArea, times: VisibleTimes) {
     val native = drawContext.canvas.nativeCanvas
     val p = area.paint
     val d = area.d
@@ -484,22 +510,12 @@ private fun DrawScope.drawGrid(area: PlotArea, window: Viewport, single: Boolean
         }
         pos += width + area.gap
     }
-    val steps =
-        if (single) 0
-        else
-            min(
-                min(9, max(1, (area.span / (72 * d)).toInt())),
-                window.width.toInt().coerceAtLeast(1),
-            )
+    val steps = min(max(1, (area.span / (72 * d)).toInt()), times.width.coerceAtMost(9).toInt())
     for (i in 0..steps) {
         val f = if (steps == 0) .5f else i.toFloat() / steps
         val x = area.x(f)
         drawLine(Mesh, Offset(x, area.top), Offset(x, area.bottom), .7f * d, pathEffect = dashed)
-        val time =
-            elapsed(
-                if (single) window.start.toLong() else window.time(f).roundToLong(),
-                window.width < 30000,
-            )
+        val time = elapsed(times.tick(i, steps) * 1000, false)
         val limit = min(79 * d, area.span / max(1, steps) - d)
         val center = x.coerceIn(limit / 2, size.width - limit / 2)
         label(time, center, area.bottom + 17 * d, limit, Pale, Paint.Align.CENTER)
@@ -587,7 +603,7 @@ private fun Plot(
                             join = StrokeJoin.Round,
                         )
                     onDrawBehind {
-                        drawGrid(area, window, data.rows.size == 1)
+                        drawGrid(area, data.visibleTimes(window))
                         lines.forEach { drawPath(it.path, it.color, style = stroke) }
                         lines.forEach { drawPath(it.marks, Cursor) }
                     }

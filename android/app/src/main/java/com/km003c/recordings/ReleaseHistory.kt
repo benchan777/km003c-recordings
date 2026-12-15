@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.8.1",
+            14,
+            "Visible time range",
+            "Start, End and Width update as you zoom or pan. Graph times are rounded to whole seconds. CSV timestamps keep their original precision.",
+        ),
+        Release(
             "1.8.0",
             13,
             "Graph time and visible span",

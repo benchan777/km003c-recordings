@@ -388,3 +388,12 @@ Start, End and Width update as you zoom or pan. Graph times are rounded to whole
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.13.1.zip`
 - SHA-256 `373357d3e3670446f1496dc5f4f54d62efc1a27062b92e5bc272894f8f5b94a9`
+
+## Android 1.8.1 · Visible time range
+
+Start, End and Width update as you zoom or pan. Graph times are rounded to whole seconds. CSV timestamps keep their original precision.
+
+- Build 14 · `android-v1.8.1`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.8.1.apk`
+- SHA-256 `186e7e5a84104c257ee5b9fed8824c064829e1170334812438158bf7815cfeec`
