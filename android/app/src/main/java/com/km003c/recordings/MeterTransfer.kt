@@ -7,7 +7,14 @@ data class Counters(val chargeUah: Int, val energyUwh: Int)
 
 data class MeterTotals(val last: Counters, val summary: Counters)
 
-data class MeterGraph(val recording: Recording, val csv: ByteArray, val data: GraphData)
+class MeterGraph(val recording: Recording, val data: GraphData, export: () -> ByteArray) {
+    val csv: ByteArray by lazy(export)
+}
+
+fun rawPreviewRecording(r: Recording, samples: Samples, check: () -> Unit = {}): MeterGraph {
+    require(r.count == samples.count)
+    return MeterGraph(r, samples.rawGraph(r.name, r.ms, check)) { compatibleCSV(samples, r.ms) }
+}
 
 fun compatibleCSV(samples: Samples, ms: Int, progress: (Float) -> Unit = {}): ByteArray {
     val bytes = ByteArrayOutputStream()
@@ -15,8 +22,8 @@ fun compatibleCSV(samples: Samples, ms: Int, progress: (Float) -> Unit = {}): By
     return bytes.toByteArray()
 }
 
-fun previewRecording(r: Recording, csv: ByteArray): MeterGraph =
-    MeterGraph(r, csv, csv.inputStream().bufferedReader().use { readGraph(it, r.name) })
+fun previewRecording(r: Recording, csv: ByteArray, resets: List<Int> = emptyList()): MeterGraph =
+    MeterGraph(r, csv.inputStream().bufferedReader().use { readGraph(it, r.name, resets) }) { csv }
 
 data class TransferSnapshot(
     val phase: String,

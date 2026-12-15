@@ -448,6 +448,7 @@ private fun Home(vm: MeterModel, list: LazyListState, openCsv: () -> Unit, share
                             r,
                             !busy,
                             view = { vm.viewRecording(r) },
+                            rawView = { vm.viewRawRecording(r) },
                             export = { choice = r },
                         )
                     }
@@ -564,7 +565,7 @@ internal fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean, Boolea
 }
 
 @Composable
-internal fun RecordingRow(r: Recording, enabled: Boolean, view: () -> Unit, export: () -> Unit) {
+internal fun RecordingRow(r: Recording, enabled: Boolean, view: () -> Unit, rawView: () -> Unit, export: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp, 14.dp, 16.dp, 10.dp)) {
@@ -592,6 +593,14 @@ internal fun RecordingRow(r: Recording, enabled: Boolean, view: () -> Unit, expo
                     contentPadding = PaddingValues(6.dp, 8.dp),
                 ) {
                     Text("View graph")
+                }
+                OutlinedButton(
+                    onClick = rawView,
+                    enabled = enabled && r.count > 0 && r.ms > 0,
+                    modifier = Modifier.weight(1.22f),
+                    contentPadding = PaddingValues(3.dp, 8.dp),
+                ) {
+                    Text("Raw graph")
                 }
                 OutlinedButton(
                     onClick = export,

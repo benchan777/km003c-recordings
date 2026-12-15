@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.9.0",
+            15,
+            "Raw graphs and Wh recovery",
+            "Raw graph reads the stored samples directly. Use View graph to preview the CSV. Both views let you jump to likely Wh resets. CSV adds the last saved Wh from each interrupted segment. Energy used during gaps is unknown.",
+        ),
+        Release(
             "1.8.1",
             14,
             "Visible time range",

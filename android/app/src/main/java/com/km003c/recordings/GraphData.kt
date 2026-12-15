@@ -24,7 +24,12 @@ data class Viewport(val start: Double, val width: Double) {
     fun time(fraction: Float) = start + width * fraction.coerceIn(0f, 1f)
 }
 
-class GraphData(val name: String, val rows: List<Reading>) {
+class GraphData(
+    val name: String,
+    val rows: List<Reading>,
+    val rawMeter: Boolean = false,
+    val resets: List<Int> = emptyList(),
+) {
     val full =
         Viewport(rows.first().ms.toDouble(), max(1L, rows.last().ms - rows.first().ms).toDouble())
     // Build full-recording axes on the same worker that parses the file.
@@ -92,7 +97,7 @@ private const val HEADER =
 private val decimal = Regex("""[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?""")
 
 // Preserve precision and exponent signs in older files. Validate before removing a leading minus.
-fun readGraph(input: Reader, name: String): GraphData {
+fun readGraph(input: Reader, name: String, resets: List<Int> = emptyList()): GraphData {
     val rows = ArrayList<Reading>()
     val reader = input.buffered()
     var lineNo = 0
@@ -154,7 +159,7 @@ fun readGraph(input: Reader, name: String): GraphData {
         if (c < 0) break
     }
     require(rows.isNotEmpty()) { "This file contains no readings. Choose a KM003C CSV." }
-    return GraphData(name, rows).also { it.allBands }
+    return GraphData(name, rows, resets = resets).also { it.allBands }
 }
 
 // Only the readouts use whole seconds. Gestures and sample lookups use milliseconds.

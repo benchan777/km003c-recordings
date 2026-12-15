@@ -406,3 +406,12 @@ Raw Graph reads stored samples directly. View Graph previews the CSV. Click the 
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.14.0.zip`
 - SHA-256 `130351426c72f7fbd92a8a2c7b91a6085b6acf023500849b93ceee69dc7332bc`
+
+## Android 1.9.0 · Raw graphs and Wh recovery
+
+Raw graph reads the stored samples directly. Use View graph to preview the CSV. Both views let you jump to likely Wh resets. CSV adds the last saved Wh from each interrupted segment. Energy used during gaps is unknown.
+
+- Build 15 · `android-v1.9.0`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.9.0.apk`
+- SHA-256 `bf14b362c25e22dbccd555c6c3c956c08e978e665ac316f89f4e2fe0d23abae9`

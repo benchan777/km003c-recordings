@@ -201,7 +201,7 @@ internal fun About(connected: Boolean, granted: Boolean, serial: String?, back: 
         }
         item {
             Text(
-                "Viewing a recording keeps its CSV in memory. Saving creates a separate copy and leaves the meter unchanged.",
+                "Raw graph reads samples directly. View graph previews the CSV. Both show positive magnitudes. CSV carries the previous Wh total across likely resets. Raw JSON stays unchanged.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -274,6 +274,7 @@ internal fun GraphDestination(close: () -> Unit, save: (Boolean) -> Unit) {
         title = { Text("Save CSV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("CSV uses meter totals and carries Wh forward across detected resets. Raw samples stay unchanged.")
                 Button(onClick = { save(false) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Save to Downloads")
                 }

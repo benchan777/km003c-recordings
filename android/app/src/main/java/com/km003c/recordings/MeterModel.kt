@@ -158,7 +158,10 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
 
     fun saveGraph(custom: Boolean) {
         val loaded = preview ?: return
-        runTask("Saving CSV…") { save(loaded.recording, false, loaded.csv, custom) }
+        runTask("Saving CSV…") {
+            val bytes = withContext(Dispatchers.Default) { loaded.csv }
+            save(loaded.recording, false, bytes, custom)
+        }
     }
 
     private fun displayName(uri: Uri) =
@@ -361,6 +364,8 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     fun export(r: Recording, raw: Boolean, custom: Boolean = false) =
         download(r, raw, false, custom)
 
+    fun viewRawRecording(r: Recording) = download(r, true, true, false)
+
     fun viewRecording(r: Recording) = download(r, false, true, false)
 
     fun resolveChange(accept: Boolean) {
@@ -382,7 +387,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             problem = "Refresh the recording list and try again."
             return
         }
-        if (!raw && r.ms <= 0) {
+        if ((!raw || view) && r.ms <= 0) {
             problem = "This recording has no valid interval. Try Raw JSON."
             return
         }
@@ -392,7 +397,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             transfer = monitor
             val bytes =
                 try {
-                    fetch(d, r.key, raw, monitor)
+                    fetch(d, r.key, raw && !view, monitor)
                 } catch (_: RecordingChanged) {
                     check(meter == d && granted) { "Meter disconnected. Reconnect and refresh." }
                     monitor.update("Refreshing recording list")
@@ -408,7 +413,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                     }
                     r = updated
                     try {
-                        fetch(d, r.key, raw, monitor)
+                        fetch(d, r.key, raw && !view, monitor)
                     } catch (_: RecordingChanged) {
                         entries = catalog(fetch(d, monitor = monitor))
                         error("Recordings are still changing. Finish recording and select again.")
@@ -416,16 +421,27 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 }
             monitor.checkActive()
             val totals = checkNotNull(monitor.totals) { "Missing meter totals. Try again." }
+            if (view && raw) {
+                monitor.update("Preparing raw graph")
+                val model = withContext(Dispatchers.Default) {
+                    rawPreviewRecording(r, Samples(bytes, r.count, totals.summary), monitor::checkActive)
+                }
+                monitor.checkActive()
+                preview = model
+                graph = model.data
+                return@runTask
+            }
             if (raw && totals.last != totals.summary) {
                 review = RawReview(r, totals, bytes, custom)
                 return@runTask
             }
+            val samples = if (raw) null else Samples(bytes, r.count, totals.summary)
             val content =
-                if (raw) bytes
+                if (samples == null) bytes
                 else
                     withContext(Dispatchers.Default) {
                         monitor.update("Converting to CSV", 0, r.count)
-                        compatibleCSV(Samples(bytes, r.count, totals.summary), r.ms) { fraction ->
+                        compatibleCSV(samples, r.ms) { fraction ->
                             monitor.checkActive()
                             monitor.update(
                                 "Converting to CSV",
@@ -437,7 +453,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             monitor.checkActive()
             if (view) {
                 monitor.update("Preparing graph")
-                val model = withContext(Dispatchers.Default) { previewRecording(r, content) }
+                val model = withContext(Dispatchers.Default) { previewRecording(r, content, checkNotNull(samples).resets) }
                 monitor.checkActive()
                 preview = model
                 graph = model.data

@@ -157,10 +157,8 @@ fun GraphViewer(
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     var mask by
         rememberSaveable(data) {
-            mutableIntStateOf(
-                prefs.getInt("traces", DEFAULT_TRACES).takeIf { it in 1..ALL_TRACES }
-                    ?: DEFAULT_TRACES
-            )
+            val savedMask = prefs.getInt("traces", DEFAULT_TRACES).takeIf { it in 1..ALL_TRACES } ?: DEFAULT_TRACES
+            mutableIntStateOf(if (data.resets.isEmpty()) savedMask else savedMask or Metric.ENERGY.bit)
         }
     var previous by rememberSaveable(data) { mutableIntStateOf(0) }
     var selected by
@@ -168,7 +166,7 @@ fun GraphViewer(
             mutableIntStateOf(data.rows.indices.maxBy { data.rows[it].values[2] })
         }
     var window by rememberSaveable(data, stateSaver = windowSaver) { mutableStateOf(data.full) }
-    var fullRange by rememberSaveable(data) { mutableStateOf(false) }
+    var fullRange by rememberSaveable(data) { mutableStateOf(data.rawMeter && data.resets.isNotEmpty()) }
     val point = data.rows[selected]
     val visible = remember(data, window) { data.visible(window) }
     val fullBands = data.allBands
@@ -284,7 +282,7 @@ fun GraphViewer(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            data.name,
+                            if (data.rawMeter) "Raw · " + data.name else data.name,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = if (compact) 15.sp else 17.sp,
                             maxLines = 1,
@@ -292,7 +290,7 @@ fun GraphViewer(
                         )
                         if (!compact)
                             Text(
-                                if (save != null) "Meter recording" else "CSV graph",
+                                if (data.rawMeter) "Stored samples" else if (save != null) "CSV preview" else "CSV graph",
                                 color = Pale,
                                 fontSize = 12.sp,
                                 lineHeight = 15.sp,
@@ -338,6 +336,28 @@ fun GraphViewer(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
                     )
+                if (data.resets.isNotEmpty()) {
+                    var index by rememberSaveable(data) { mutableIntStateOf(0) }
+                    val target = data.resets[index]
+                    val time = graphDuration((data.rows[target].ms + 500) / 1000)
+                    TextButton(
+                        onClick = {
+                            val ms = data.rows[target].ms.toDouble()
+                            val start = (ms - window.width / 2).coerceIn(0.0, (data.full.end - window.width).coerceAtLeast(0.0))
+                            change(Viewport(start, window.width))
+                            index = (index + 1) % data.resets.size
+                            selected = target
+                            mask = mask or Metric.ENERGY.bit
+                            fullRange = true
+                        },
+                        modifier = Modifier.fillMaxWidth().height(36.dp),
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        val label = if (data.rawMeter) "Original Wh" else "Adjusted Wh"
+                        Text(label + "  ·  Jump to reset " + (index + 1) + "/" + data.resets.size + " at " + time,
+                             color = Trace, fontSize = 13.sp)
+                    }
+                }
                 val cols = if (wide) 6 else 3
                 tileOrder.chunked(cols).forEachIndexed { index, group ->
                     if (index > 0) Spacer(Modifier.height(6.dp))

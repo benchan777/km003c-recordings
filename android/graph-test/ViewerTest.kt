@@ -69,7 +69,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Visible time range").assertIsDisplayed()
+        rule.onNodeWithText("Raw graphs and Wh recovery").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -297,12 +297,40 @@ class ViewerTest {
     }
 
     @Test
+    fun jumpToReset() {
+        val b = java.nio.ByteBuffer.allocate(16 * 6).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (wh in listOf(0, 200, 300, 0, 10, 20)) b.putInt(11000000).putInt(-500000).putInt(-100).putInt(-wh)
+        val data = Samples(b.array(), 6).rawGraph("A07.d", 1000) {}
+        rule.setContent { MaterialTheme { GraphViewer(data, save = {}, openCsv = {}) {} } }
+        rule.onNodeWithText("Jump to reset", substring = true).performClick()
+        rule.onNodeWithText("Sample 4 of 6").assertIsDisplayed()
+        save("Raw")
+    }
+
+    @Test
+    fun jumpToCorrectedSample() {
+        val b = java.nio.ByteBuffer.allocate(16 * 6).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (wh in listOf(0, 200, 300, 0, 10, 20)) b.putInt(11000000).putInt(-500000).putInt(-100).putInt(-wh)
+        val samples = Samples(b.array(), 6)
+        val rec = Recording("A07.d", 6, 1000, "test")
+        val data = previewRecording(rec, compatibleCSV(samples, 1000), samples.resets).data
+        rule.setContent { MaterialTheme { GraphViewer(data, save = {}, openCsv = {}) {} } }
+        rule.onNodeWithText("Adjusted Wh", substring = true).performClick()
+        rule.onNodeWithText("Sample 4 of 6").assertIsDisplayed()
+        rule.onNodeWithText("0.000300 Wh").assertIsDisplayed()
+        save("Recovered")
+    }
+
+    @Test
     fun meterRow() {
         val r = Recording("A05.d", 1126, 1000, "test")
+        var raw = 0
         var view = 0
         var export = 0
-        rule.setContent { MaterialTheme { RecordingRow(r, true, { view++ }, { export++ }) } }
+        rule.setContent { MaterialTheme { RecordingRow(r, true, { view++ }, { raw++ }, { export++ }) } }
         rule.onNodeWithText("View graph").performClick()
+        rule.onNodeWithText("Raw graph").performClick()
+        Assert.assertEquals(1, raw)
         Assert.assertEquals(1, view)
         Assert.assertEquals(0, export)
         rule.onNodeWithText("Export").performClick()
