@@ -56,7 +56,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Totals from stored samples").assertIsDisplayed()
+        rule.onNodeWithText("Adjustable Y-axis limits").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -202,6 +202,36 @@ class ViewerTest {
             }
         }
         return readGraph(csv.reader(), "Test.csv")
+    }
+
+    @Test
+    fun adjustYAxis() {
+        val d = sampleData()
+        rule.setContent { MaterialTheme { GraphViewer(d) {} } }
+        rule.onNodeWithContentDescription("Y-axis limits").performClick()
+        save("Limits")
+        rule.onNodeWithContentDescription("Voltage Minimum").performTextReplacement("14.67")
+        rule.onNodeWithContentDescription("Voltage Maximum").performTextReplacement("14.65")
+        rule.onNodeWithText("Apply").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Voltage Maximum").performTextReplacement("14.68")
+        rule.onNodeWithText("Apply").performClick()
+        rule.onNodeWithText("Y-axis •").assertIsDisplayed()
+        save("YAxis")
+        rule.onNodeWithText("Full range").performClick()
+        rule.onNodeWithText("Restore").performClick()
+        rule.onNodeWithText("Y-axis •").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithContentDescription("Y-axis limits").performClick()
+        rule.onNodeWithContentDescription("Voltage Minimum").assertTextContains("14.67")
+        rule.onNodeWithContentDescription("Zoom in Voltage").performClick()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithContentDescription("Y-axis limits").performClick()
+        rule.onNodeWithContentDescription("Voltage Minimum").assertTextContains("14.67")
+        rule.onNodeWithContentDescription("Auto Voltage").performClick()
+        rule.onNodeWithContentDescription("Zoom out Current").performClick()
+        rule.onNodeWithText("Auto all").performClick()
+        rule.onNodeWithText("Apply").performClick()
+        rule.onNodeWithText("Y-axis").assertIsDisplayed()
     }
 
     @Test

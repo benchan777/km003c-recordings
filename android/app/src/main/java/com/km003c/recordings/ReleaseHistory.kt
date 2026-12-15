@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.10.0",
+            18,
+            "Adjustable Y-axis limits",
+            "Set a separate minimum and maximum for each visible measurement or use − and + to zoom vertically. Limits stay fixed as you pan or zoom through time. Choose Auto all and Apply to restore automatic scaling.",
+        ),
+        Release(
             "1.9.2",
             17,
             "Totals from stored samples",

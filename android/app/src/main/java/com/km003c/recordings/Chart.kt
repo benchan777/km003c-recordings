@@ -39,7 +39,7 @@ fun GraphData.section(left: Double, right: Double): Viewport {
     )
 }
 
-data class Band(val metric: Metric, val low: Double, val high: Double, val focus: GraphScale)
+data class Band(val metric: Metric, val low: Double, val high: Double, val focus: GraphScale, val fixed: Boolean = false)
 
 class Bands(val items: List<Band>, val clipped: Int)
 
@@ -99,6 +99,15 @@ class TraceAxis(
         }
 
     val labels: List<String> by lazy {
+        if (band.fixed && !full) {
+            val digits = (ceil(-log10(step)).toInt() + 1).coerceIn(0, 14)
+            return@lazy List(divisions + 1) { i ->
+                val v = when (i) { 0 -> top; divisions -> bottom; else -> top - step * i }
+                if (i == 0 || i == divisions) axisNumber(v)
+                else java.math.BigDecimal.valueOf(v).setScale(digits, java.math.RoundingMode.HALF_UP)
+                    .stripTrailingZeros().toPlainString()
+            }
+        }
         var digits = 0
         var s = step
         while (digits < 12 && (s < .999999 || abs(round(s) - s) > 1e-6)) {
@@ -116,6 +125,7 @@ class TraceAxis(
 
 // Match the Mac chart's independent scales on a common time grid.
 fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
+    if (fixed && !full) return TraceAxis(this, focus.low, focus.high, divisions, false)
     var lo = if (full) low else focus.low
     var hi = if (full) high else focus.high
     val nonnegative = lo >= 0

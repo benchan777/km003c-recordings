@@ -460,3 +460,12 @@ Choose Y-axis to set a minimum and maximum for each visible measurement or zoom 
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.15.0.zip`
 - SHA-256 `5e91501f8dc67621c8c586b4bde54ca1f56ac70a2bfd65832d8a1da1b5aca9c4`
+
+## Android 1.10.0 · Adjustable Y-axis limits
+
+Set a separate minimum and maximum for each visible measurement or use − and + to zoom vertically. Limits stay fixed as you pan or zoom through time. Choose Auto all and Apply to restore automatic scaling.
+
+- Build 18 · `android-v1.10.0`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.10.0.apk`
+- SHA-256 `6c5ba1015d700a026d861526ad9e17d40501c2033090e81b2ebbef93f07b5813`

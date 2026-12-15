@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -33,7 +34,7 @@ private val Night = Color(0xff111924)
 private val Panel = Color(0xff192330)
 private val PaleText = Color(0xffe8eef7)
 private val Mesh = Color(0xff3a485a)
-private val Metric.tint
+internal val Metric.tint
     get() =
         when (this) {
             Metric.VOLTAGE -> Color(0xff4be2a0)
@@ -170,11 +171,16 @@ fun GraphViewer(
     val point = data.rows[selected]
     val visible = remember(data, window) { data.visible(window) }
     val fullBands = data.allBands
-    val bands =
+    val automatic =
         remember(data, visible, mask) {
             if (visible == data.rows.indices && mask == ALL_TRACES) fullBands
             else data.bands(visible, mask)
         }
+    var fields by rememberSaveable(data) { mutableStateOf(automaticAxes()) }
+    var editing by rememberSaveable(data) { mutableStateOf(false) }
+    var divisions by remember(data) { mutableIntStateOf(6) }
+    val bands = remember(data, visible, automatic, fields) { data.withLimits(automatic, visible, fields) }
+    val custom = bands.items.any { it.fixed }
     fun change(w: Viewport) {
         if (window != w) {
             window = w
@@ -231,9 +237,19 @@ fun GraphViewer(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(off, color = if (fullRange) Pale else Cursor, fontSize = 11.sp, lineHeight = 15.sp)
-                    Text(if (fullRange) "Focus scale" else "Full range", color = Trace, fontSize = 13.sp, lineHeight = 17.sp)
+                    Text(if (fullRange) (if (custom) "Restore" else "Focus scale") else "Full range", color = Trace, fontSize = 13.sp, lineHeight = 17.sp)
                 }
             }
+        }
+        TextButton(
+            onClick = { editing = true },
+            modifier = Modifier.width(60.dp).semantics {
+                contentDescription = "Y-axis limits"
+                stateDescription = if (custom && !fullRange) "Manual" else "Automatic"
+            },
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            Text(if (custom && !fullRange) "Y-axis •" else "Y-axis", color = Trace, fontSize = 13.sp)
         }
         IconButton(
             onClick = { zoom(.5f) },
@@ -257,210 +273,224 @@ fun GraphViewer(
             )
         }
     }
-    Surface(Modifier.fillMaxSize(), color = Night, contentColor = PaleText) {
-        BoxWithConstraints(Modifier.safeDrawingPadding().fillMaxSize()) {
-            val wide = maxWidth >= 660.dp
-            val compact = wide && maxHeight < 540.dp
-            val height = maxHeight.coerceAtLeast(if (compact) 336.dp else 574.dp)
-            val scroll = rememberScrollState()
-            Column(
-                Modifier.fillMaxWidth()
-                    .verticalScroll(scroll)
-                    .height(height)
-                    .padding(horizontal = if (compact) 8.dp else 12.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().height(if (compact) 48.dp else 56.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+    Box(Modifier.fillMaxSize()) {
+        Surface(if (editing) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize(), color = Night, contentColor = PaleText) {
+            BoxWithConstraints(Modifier.safeDrawingPadding().fillMaxSize()) {
+                val wide = maxWidth >= 660.dp
+                val compact = wide && maxHeight < 540.dp
+                val height = maxHeight.coerceAtLeast(if (compact) 336.dp else 574.dp)
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(scroll)
+                        .height(height)
+                        .padding(horizontal = if (compact) 8.dp else 12.dp)
                 ) {
-                    IconButton(onClick = close, enabled = !saving) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            "Back to recordings",
-                            tint = PaleText,
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (data.rawMeter) "Raw · " + data.name else data.name,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (compact) 15.sp else 17.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!compact)
-                            Text(
-                                if (data.rawMeter) "Stored samples" else if (save != null) "CSV preview" else "CSV graph",
-                                color = Pale,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                            )
-                    }
-                    if (compact) controls(true)
-                    if (openCsv != null)
-                        TextButton(
-                            onClick = openCsv,
-                            enabled = !saving,
-                            contentPadding = PaddingValues(horizontal = 5.dp),
-                        ) {
-                            Text("Open CSV", color = Trace, maxLines = 1)
-                        }
-                    if (save != null)
-                        TextButton(
-                            onClick = save,
-                            enabled = !saving,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                if (saving) "Busy…"
-                                else if (saved != null) "Saved ✓" else "Save CSV",
-                                color = Trace,
-                                maxLines = 1,
-                            )
-                        }
-                    TextButton(
-                        onClick = { change(data.full) },
-                        enabled = zoomed,
-                        contentPadding = PaddingValues(horizontal = 7.dp),
-                    ) {
-                        Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f))
-                    }
-                }
-                if (error != null || saved != null || status != null)
-                    Text(
-                        error ?: status ?: saved.orEmpty(),
-                        color = if (error != null) Cursor else Trace,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
-                    )
-                if (data.resets.isNotEmpty()) {
-                    var index by rememberSaveable(data) { mutableIntStateOf(0) }
-                    val target = data.resets[index]
-                    val time = graphDuration((data.rows[target].ms + 500) / 1000)
-                    TextButton(
-                        onClick = {
-                            val ms = data.rows[target].ms.toDouble()
-                            val start = (ms - window.width / 2).coerceIn(0.0, (data.full.end - window.width).coerceAtLeast(0.0))
-                            change(Viewport(start, window.width))
-                            index = (index + 1) % data.resets.size
-                            selected = target
-                            mask = mask or Metric.ENERGY.bit or Metric.CAPACITY.bit
-                            fullRange = true
-                        },
-                        modifier = Modifier.fillMaxWidth().height(36.dp),
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        val label = if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
-                        Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
-                             color = Trace, fontSize = 13.sp)
-                    }
-                }
-                val cols = if (wide) 6 else 3
-                tileOrder.chunked(cols).forEachIndexed { index, group ->
-                    if (index > 0) Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        group.forEach { m ->
-                            Tile(
-                                m,
-                                point,
-                                mask.shows(m),
-                                compact,
-                                { switch(m, false) },
-                                { switch(m, true) },
-                            )
-                        }
-                    }
-                }
-                if (!compact)
-                    Row(
-                        Modifier.fillMaxWidth().height(54.dp),
+                        Modifier.fillMaxWidth().height(if (compact) 48.dp else 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                    ) { controls(false) }
-                else Spacer(Modifier.height(5.dp))
-                Plot(
-                    data,
-                    window,
-                    selected,
-                    mask,
-                    bands,
-                    fullRange,
-                    Modifier.weight(1f).fillMaxWidth(),
-                    { selected = it },
-                    ::change,
-                )
-                Timeline(data, fullBands, mask, window, selected, ::change) { selected = it }
-                Row(
-                    Modifier.height(if (compact) 37.dp else 48.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                        val fields = listOf("Start" to times.start, "End" to times.end, "Width" to times.width)
-                        fields.forEachIndexed { i, (label, seconds) ->
-                            val alignment = when (i) {
-                                0 -> Alignment.Start
-                                1 -> Alignment.CenterHorizontally
-                                else -> Alignment.End
+                    ) {
+                        IconButton(onClick = close, enabled = !saving) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                "Back to recordings",
+                                tint = PaleText,
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (data.rawMeter) "Raw · " + data.name else data.name,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = if (compact) 15.sp else 17.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!compact)
+                                Text(
+                                    if (data.rawMeter) "Stored samples" else if (save != null) "CSV preview" else "CSV graph",
+                                    color = Pale,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                )
+                        }
+                        if (compact) controls(true)
+                        if (openCsv != null)
+                            TextButton(
+                                onClick = openCsv,
+                                enabled = !saving,
+                                contentPadding = PaddingValues(horizontal = 5.dp),
+                            ) {
+                                Text("Open CSV", color = Trace, maxLines = 1)
                             }
-                            Column(
-                                Modifier.weight(1f).semantics(mergeDescendants = true) {},
-                                horizontalAlignment = alignment,
+                        if (save != null)
+                            TextButton(
+                                onClick = save,
+                                enabled = !saving,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
-                                    label, color = Pale,
-                                    fontSize = with(density) { 11.dp.toSp() },
-                                    lineHeight = with(density) { 14.dp.toSp() },
+                                    if (saving) "Busy…"
+                                    else if (saved != null) "Saved ✓" else "Save CSV",
+                                    color = Trace,
                                     maxLines = 1,
                                 )
-                                Text(
-                                    graphDuration(seconds),
-                                    color = if (i == 2 && zoomed) Trace else PaleText,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = with(density) { 13.dp.toSp() },
-                                    lineHeight = with(density) { 17.dp.toSp() },
-                                    maxLines = 1,
+                            }
+                        TextButton(
+                            onClick = { change(data.full) },
+                            enabled = zoomed,
+                            contentPadding = PaddingValues(horizontal = 7.dp),
+                        ) {
+                            Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f))
+                        }
+                    }
+                    if (error != null || saved != null || status != null)
+                        Text(
+                            error ?: status ?: saved.orEmpty(),
+                            color = if (error != null) Cursor else Trace,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
+                        )
+                    if (data.resets.isNotEmpty()) {
+                        var index by rememberSaveable(data) { mutableIntStateOf(0) }
+                        val target = data.resets[index]
+                        val time = graphDuration((data.rows[target].ms + 500) / 1000)
+                        TextButton(
+                            onClick = {
+                                val ms = data.rows[target].ms.toDouble()
+                                val start = (ms - window.width / 2).coerceIn(0.0, (data.full.end - window.width).coerceAtLeast(0.0))
+                                change(Viewport(start, window.width))
+                                index = (index + 1) % data.resets.size
+                                selected = target
+                                mask = mask or Metric.ENERGY.bit or Metric.CAPACITY.bit
+                                fullRange = true
+                            },
+                            modifier = Modifier.fillMaxWidth().height(36.dp),
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            val label = if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
+                            Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
+                                 color = Trace, fontSize = 13.sp)
+                        }
+                    }
+                    val cols = if (wide) 6 else 3
+                    tileOrder.chunked(cols).forEachIndexed { index, group ->
+                        if (index > 0) Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            group.forEach { m ->
+                                Tile(
+                                    m,
+                                    point,
+                                    mask.shows(m),
+                                    compact,
+                                    { switch(m, false) },
+                                    { switch(m, true) },
                                 )
                             }
                         }
                     }
-                    if (compact) Spacer(Modifier.width(24.dp))
-                    if (compact && off.isNotEmpty()) {
-                        Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
-                        TextButton(
-                            onClick = { fullRange = !fullRange },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                if (fullRange) "Focus scale" else "Full range",
-                                color = Trace,
-                                fontSize = 13.sp,
-                            )
+                    if (!compact)
+                        Row(
+                            Modifier.fillMaxWidth().height(54.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { controls(false) }
+                    else Spacer(Modifier.height(5.dp))
+                    Plot(
+                        data,
+                        window,
+                        selected,
+                        mask,
+                        bands,
+                        fullRange,
+                        Modifier.weight(1f).fillMaxWidth().onSizeChanged {
+                            divisions = plotDivisions(it.height.toFloat(), density.density)
+                        },
+                        { selected = it },
+                        ::change,
+                    )
+                    Timeline(data, fullBands, mask, window, selected, ::change) { selected = it }
+                    Row(
+                        Modifier.height(if (compact) 37.dp else 48.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                            val fields = listOf("Start" to times.start, "End" to times.end, "Width" to times.width)
+                            fields.forEachIndexed { i, (label, seconds) ->
+                                val alignment = when (i) {
+                                    0 -> Alignment.Start
+                                    1 -> Alignment.CenterHorizontally
+                                    else -> Alignment.End
+                                }
+                                Column(
+                                    Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                                    horizontalAlignment = alignment,
+                                ) {
+                                    Text(
+                                        label, color = Pale,
+                                        fontSize = with(density) { 11.dp.toSp() },
+                                        lineHeight = with(density) { 14.dp.toSp() },
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        graphDuration(seconds),
+                                        color = if (i == 2 && zoomed) Trace else PaleText,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = with(density) { 13.dp.toSp() },
+                                        lineHeight = with(density) { 17.dp.toSp() },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
-                    } else if (compact) Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
+                        if (compact) Spacer(Modifier.width(24.dp))
+                        if (compact && off.isNotEmpty()) {
+                            Text(off, color = if (fullRange) Pale else Cursor, fontSize = 12.sp)
+                            TextButton(
+                                onClick = { fullRange = !fullRange },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text(
+                                    if (fullRange) (if (custom) "Restore" else "Focus scale") else "Full range",
+                                    color = Trace,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        } else if (compact) Text("Drag the timeline to zoom", fontSize = 12.sp, color = Pale)
+                    }
+                    if (!compact && height >= 658.dp) {
+                        Text(
+                            "Tap a tile to toggle its trace. Hold to isolate or restore.",
+                            color = Pale,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "Drag to inspect. Pinch to zoom. Slide two fingers to pan.",
+                            color = Pale,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        )
+                    }
                 }
-                if (!compact && height >= 658.dp) {
-                    Text(
-                        "Tap a tile to toggle its trace. Hold to isolate or restore.",
-                        color = Pale,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "Drag to inspect. Pinch to zoom. Slide two fingers to pan.",
-                        color = Pale,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    )
-                }
+            }
+        }
+        if (editing) {
+            val axes = remember(automatic, mask, divisions, fullRange) {
+                automatic.items.map { it.axis(mask, fullRange, divisions) }
+            }
+            AxisEditor(fields, axes, { editing = false }) {
+                fields = it
+                editing = false
+                fullRange = false
             }
         }
     }
@@ -565,12 +595,15 @@ private fun buildLines(
         val marks = Path()
         var lastX = -100f
         var lastSide = 0
+        var previousSide = 0
         data.traceIndices(visible, window, col, r.width) { i ->
             val row = data.rows[i]
             val x = r.left + (if (data.rows.size == 1) .5f else window.fraction(row.ms)) * r.width
             val y = r.top + a.y(row.values[col]) * r.height
-            if (i == visible.first) path.moveTo(x, y) else path.lineTo(x, y)
             val side = a.side(row.values[col])
+            if (i == visible.first || (a.band.fixed && !a.full && side != 0 && side == previousSide))
+                path.moveTo(x, y) else path.lineTo(x, y)
+            previousSide = side
             if (side != 0 && (side != lastSide || x - lastX >= 7 * d)) {
                 marks.moveTo(x - 3 * d, y + 2 * d * side)
                 marks.lineTo(x + 3 * d, y + 2 * d * side)
@@ -583,6 +616,9 @@ private fun buildLines(
         Line(path, marks, a.metric.tint)
     }
 }
+
+private fun plotDivisions(height: Float, density: Float) =
+    ((height / density - 52) / 40).toInt().coerceIn(3, 12)
 
 @Composable
 private fun Plot(
@@ -602,7 +638,7 @@ private fun Plot(
         val height = constraints.maxHeight.toFloat()
         val area =
             remember(bands, full, width, height, d) {
-                val n = ((height / d - 52) / 40).toInt().coerceIn(3, 12)
+                val n = plotDivisions(height, d)
                 PlotArea(bands.items.map { it.axis(mask, full, n) }, width, height, d)
             }
         val bg =
