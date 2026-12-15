@@ -19,11 +19,12 @@ typedef struct {
     char *text;
     KMRow *rows;
     int count,selected;
+    int rawMeter,resetCount,*resets;
     double start,span,minSpan;
 } KMGraph;
 
 static void kmFree(KMGraph *g) {
-    free(g->text); free(g->rows); *g=(KMGraph){0};
+    free(g->text); free(g->rows); free(g->resets); *g=(KMGraph){0};
 }
 static double kmFull(const KMGraph *g) {
     return fmax(1,g->rows[g->count-1].ms-g->rows[0].ms);
@@ -52,6 +53,36 @@ static inline void kmFormatDuration(long long s,char out[48]) {
 }
 static void kmReset(KMGraph *g) {
     g->start=g->rows[0].ms; g->span=kmFull(g);
+}
+// Format the original signed integers as positive graph readings. No CSV
+// serialization, decimal rounding of V/A, or substitution of summary totals.
+static inline int kmBeginRaw(KMGraph *g,int count,int ms) {
+    if(count<1 || count>KM_MAX_ROWS || ms<1 || ms>255000)return 0;
+    g->rows=calloc(count,sizeof(KMRow));
+    g->text=calloc(count,6*40);
+    if(!g->rows || !g->text){kmFree(g);return 0;}
+    g->count=count;g->minSpan=count>1?ms:1;g->rawMeter=1;
+    for(int i=0;i<count;i++)g->rows[i].ms=(int64_t)i*ms;
+    kmReset(g);
+    return 1;
+}
+static inline void kmRawRow(KMGraph *g,int i,int32_t uv,int32_t ua,int32_t uah,int32_t uwh) {
+    KMRow *r=&g->rows[i];
+    long long v=llabs(uv),a=llabs(ua);
+    const long long units[]={v,a,v*a,a?(v*1000000+a/2)/a:0,llabs(uwh),llabs(uah)};
+    for(int k=0;k<6;k++){
+        char *s=r->raw[k]=g->text+(6*i+k)*40;
+        long long scale=k==2?1000000000000LL:1000000LL;
+        r->value[k]=(double)units[k]/scale;
+        snprintf(s,40,"%lld.%0*lld",units[k]/scale,k==2?12:6,units[k]%scale);
+        if(k==2 || k==3){
+            char *end=s+strlen(s);
+            while(end[-1]=='0')end--;
+            if(end[-1]=='.')end--;
+            *end=0;
+        }
+    }
+    if(r->value[2]>g->rows[g->selected].value[2])g->selected=i;
 }
 static char *kmStrip(char *v) {
     v+=strspn(v," \t\r");

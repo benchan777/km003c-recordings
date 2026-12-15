@@ -5,7 +5,7 @@
 @interface KMJob:NSObject {
     KMGraph _graph;
 }
-@property(nonatomic,strong,readonly) NSData *graphCSV;
+@property(nonatomic,strong,readonly) NSData *graphSource;
 - (KMGraph)takeGraph;
 @property(atomic,strong) NSDictionary *progress;
 @property(atomic,strong) NSTask *task;
@@ -108,16 +108,44 @@
     NSString *output=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
     return output?@{@"output":output}:@{@"error":@"Unable to read the USB helper response."};
 }
-// The raw USB capture is private to the job. Keep the converted CSV in
-// memory for an optional later save. kmRead owns its own mutable copy.
-- (NSString *)prepareGraph:(NSString *)text {
+// Keep the selected graph source in memory for Save CSV. The helper's
+// temporary file can be removed as soon as the transfer job finishes.
+- (NSString *)finishGraph:(NSData *)data resets:(NSArray<NSNumber *> *)resets {
+    if(resets.count){
+        if(resets.count>(NSUInteger)_graph.count)return @"Invalid reset list.";
+        _graph.resets=calloc(resets.count,sizeof(int));
+        if(!_graph.resets)return @"Not enough memory to prepare this graph.";
+        for(NSNumber *number in resets){
+            int i=number.intValue;
+            if(i<1 || i>=_graph.count-1)return @"Invalid reset position.";
+            _graph.resets[_graph.resetCount++]=i;
+        }
+    }
+    _graphSource=data;
+    return @"";
+}
+- (NSString *)prepareRawGraph:(NSString *)text resets:(NSArray *)resets {
+    if(![self stage:@"Preparing raw graph" done:0 total:0])return @"Cancelled";
+    NSData *data=[text dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *log=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *samples=log[@"samples"];
+    if(!kmBeginRaw(&_graph,(int)samples.count,[log[@"metadata"][@"interval_ms"] intValue]))
+        return @"Could not prepare raw samples.";
+    for(int i=0;i<_graph.count;i++){
+        if(i%256==0 && self.cancelled)return @"Cancelled";
+        NSDictionary *r=samples[i];
+        kmRawRow(&_graph,i,[r[@"voltage_uv"] intValue],[r[@"current_ua"] intValue],
+                 [r[@"charge_uah"] intValue],[r[@"energy_uwh"] intValue]);
+    }
+    return [self finishGraph:data resets:resets];
+}
+- (NSString *)prepareGraph:(NSString *)text resets:(NSArray *)resets {
     if(![self stage:@"Preparing graph" done:0 total:0])return @"Cancelled";
     NSData *data=[text dataUsingEncoding:NSUTF8StringEncoding];
     int line=0;
     if(!data.length || !kmRead(&_graph,data.bytes,data.length,&line))
         return @"Could not plot the readings from this recording.";
-    _graphCSV=data;
-    return @"";
+    return [self finishGraph:data resets:resets];
 }
 - (KMGraph)takeGraph {
     KMGraph result=_graph;
@@ -158,7 +186,8 @@
             return !self.cancelled;
         };
         ctx[@"kmDelay"]=^{[NSThread sleepForTimeInterval:1.0];};
-        ctx[@"kmGraph"]=^NSString *(NSString *text){return [self prepareGraph:text];};
+        ctx[@"kmGraph"]=^NSString *(NSString *text,NSArray *resets){return [self prepareGraph:text resets:resets];};
+        ctx[@"kmRawGraph"]=^NSString *(NSString *text,NSArray *resets){return [self prepareRawGraph:text resets:resets];};
         ctx[@"kmSave"]=^NSString *(NSString *text){return [self save:text];};
         [ctx evaluateScript:script];
         if(ctx.exception)return @{@"error":ctx.exception.toString};

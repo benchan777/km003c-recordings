@@ -138,3 +138,45 @@ for(const opts of [changed,{cancel:true},{samples:samples.slice(1)},{errors:["ba
     assert(!r.files.length && !r.graphs.length);
 }
 console.log("Graph opens from one simulated download, matches CSV byte-for-byte, and handles retry, catalog changes, cancellation and invalid data.");
+
+// Same signed capture, two interruptions. Raw Graph must never invoke
+// makeCsv, substitute a summary, prompt to save JSON, or issue another read.
+{
+    const values=[0,1000000,2000000,0,100000,200000,1000,10000];
+    const metadata={...item,sample_count:values.length,final_energy_uwh:-10100,final_charge_uah:-101};
+    const log={metadata,samples:values.map((wh,index)=>({
+        index, voltage_uv:12345678,current_ua:-123456,charge_uah:-100,energy_uwh:-wh
+    }))};
+    const original=JSON.stringify(log);
+    let reads=0, conversions=0, rawGraph, preview, saved;
+    const c=vm.createContext({
+        kmStage:()=>true,kmRun:args=>{reads++;return {output:original};},
+        kmConfirm:()=>{throw Error("Unexpected prompt");},
+        kmRawGraph:(text,indices)=>{rawGraph=text;assert.deepEqual([...indices],[3,6]);return "";},
+        kmGraph:(text,indices)=>{preview=text;assert.deepEqual([...indices],[3,6]);return "";},
+        kmSave:text=>{saved=text;return "";}
+    });
+    vm.runInContext(code,c);
+    const convert=c.makeCsv;
+    c.makeCsv=(...args)=>{conversions++;return convert(...args);};
+    const perform=opts=>{
+        const out=JSON.parse(c.performJob(JSON.stringify({...job,item:metadata,...opts})));
+        assert(!out.error,out.error);
+    };
+    perform({kind:"graph",rawGraph:true});
+    assert.equal(rawGraph,original);assert.equal(conversions,0);assert.equal(reads,1);
+    perform({kind:"saveGraphCSV",rawLog:rawGraph});
+    assert.equal(reads,1);assert.equal(conversions,1);
+    const fromRaw=saved;
+    perform({kind:"graph"});
+    perform({kind:"export"});
+    assert.equal(saved,fromRaw);assert.equal(saved,preview);
+    assert.deepEqual(saved.trim().split("\r\n").slice(1).map(row=>row.split(",")[4]),
+        ["0.000000","1.000000","2.000000","2.000000","2.100000","2.200000","2.201000","2.210100"]);
+    log.metadata.final_energy_uwh=-2210100;
+    assert.equal(convert(log),saved);
+    for(const curve of [[100,90,110],[100,0,101],[100,0,1,102],[100,200,0],[100,80,0,5]]){
+        assert.equal(c.energyResets(curve.map(energy_uwh=>({energy_uwh}))).length,0);
+    }
+    console.log("Raw graph bypass, lazy save, multiple Wh resets, summary handling and dip rejection passed.");
+}

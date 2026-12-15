@@ -30,6 +30,22 @@ static void exercise(KMGraph *g) {
 }
 int main(int argc,char **argv) {
     assert(argc==2 || argc==3);
+    KMGraph raw={0};
+    assert(!kmBeginRaw(&raw,0,1000));
+    assert(kmBeginRaw(&raw,3,1000));
+    kmRawRow(&raw,0,12345678,-123456,-100,-20405210);
+    kmRawRow(&raw,1,12345678,0,0,0);
+    kmRawRow(&raw,2,INT32_MIN,INT32_MIN,INT32_MIN,INT32_MIN);
+    assert(raw.rawMeter && raw.selected==2 && raw.rows[2].ms==2000);
+    assert(!strcmp(raw.rows[0].raw[0],"12.345678"));
+    assert(!strcmp(raw.rows[0].raw[1],"0.123456"));
+    assert(!strcmp(raw.rows[0].raw[2],"1.524148023168"));
+    assert(!strcmp(raw.rows[0].raw[4],"20.405210"));
+    assert(!strcmp(raw.rows[1].raw[4],"0.000000"));
+    assert(!strcmp(raw.rows[1].raw[3],"0"));
+    assert(!strcmp(raw.rows[2].raw[4],"2147.483648"));
+    assert(!strcmp(raw.rows[2].raw[2],"4611686.018427387904"));
+    kmFree(&raw);
     const int64_t times[]={0,1,7500,59999,60000,274000,4131025,90000000};
     const char *labels[]={"0s","0s","8s","1m 0s","1m 0s","4m 34s","1h 8m 51s","25h 0m 0s"};
     char duration[48];

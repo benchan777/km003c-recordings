@@ -85,6 +85,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 @interface KMGraphView:NSView {
     KMGraph _g;
     unsigned _shown,_beforeSolo;
+    int _resetCursor;
     KMChart _c;
     KMValueButton *_cards[6];
     NSButton *_plus,*_minus,*_reset,*_rangeButton;
@@ -96,26 +97,35 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     CGFloat _dragX;
     double _panStart,_left,_right;
 }
-@property(nonatomic,strong,readonly) NSData *sourceCSV;
+@property(nonatomic,strong,readonly) NSData *sourceData;
+@property(nonatomic,readonly) BOOL rawMeter;
 @property(nonatomic,copy,readonly) NSString *recordingName;
-- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceCSV:(NSData *)source;
+- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceData:(NSData *)source;
 @end
 
 @implementation KMGraphView
-- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceCSV:(NSData *)source {
+- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceData:(NSData *)source {
     if((self=[super initWithFrame:NSMakeRect(0,0,892,638)])){
-        _g=graph;
+        _g=graph;_rawMeter=graph.rawMeter;
         _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:@"KMGraphVisible"]&KM_ALL;
         if(!_shown)_shown=KM_DEFAULT;
+        if(_g.resetCount)_shown|=1u<<4;
         self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         NSButton *back=button(@"Back",owner,@selector(onClose:));
         back.keyEquivalent=@"\033";
         place(self,back,15,9,83,35);
-        NSTextField *file=text(title,18,NSFontWeightSemibold,rgb(0xf5f8fd));
+        NSTextField *file=text(_rawMeter?[@"Raw · " stringByAppendingString:title]:title,18,NSFontWeightSemibold,rgb(0xf5f8fd));
         file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
-        place(self,file,112,14,source?-291:-157,26);
+        place(self,file,112,14,_g.resetCount?-481:(source?-291:-157),26);
+        if(_g.resetCount){
+            NSString *label=[NSString stringWithFormat:@"%@ Wh · %d reset%@ ↗",_rawMeter?@"Original":@"Adjusted",
+                             _g.resetCount,_g.resetCount==1?@"":@"s"];
+            NSButton *jump=button(label,self,@selector(jumpReset:));
+            jump.toolTip=@"Jump to each likely Wh reset. Raw Graph shows the original drop. CSV carries the previous total forward.";
+            place(self,jump,-285,9,190,35);
+        }
         if(source){
-            _sourceCSV=source;_recordingName=[title copy];
+            _sourceData=source;_recordingName=[title copy];
             NSButton *save=button(@"Save CSV…",owner,@selector(saveGraphCSV:));
             save.keyEquivalent=@"s";save.keyEquivalentModifierMask=NSEventModifierFlagCommand;
             save.toolTip=@"Save all readings without downloading again (⌘S)";
@@ -148,7 +158,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         _reset.toolTip=@"Show the entire timeline (0)";
         place(self,_minus,-150,128,41,32);place(self,_plus,-108,128,41,32);
         place(self,_reset,-14,128,92,32);
-        [self refresh:YES];
+        if(_rawMeter && _g.resetCount)[self toggleRange:nil];
+        else [self refresh:YES];
     }
     return self;
 }
@@ -183,6 +194,17 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _rangeButton.title=_fullRange?@"Focus Scale":@"Full Range";
     _rangeButton.toolTip=_fullRange?@"Focus each scale on its main range":@"Show every value, including the marked readings";
     [self refresh:YES];[self.window makeFirstResponder:self];
+}
+- (void)jumpReset:(id)sender {
+    if(!_g.resetCount)return;
+    int i=_g.resets[_resetCursor];
+    _resetCursor=(_resetCursor+1)%_g.resetCount;
+    _shown|=1u<<4;
+    kmMove(&_g,_g.rows[i].ms-_g.span*.5);
+    _g.selected=i;
+    if(!_fullRange)[self toggleRange:sender];
+    else [self refresh:YES];
+    [self.window makeFirstResponder:self];
 }
 - (void)metric:(NSButton *)b {
     unsigned bit=1u<<b.tag;

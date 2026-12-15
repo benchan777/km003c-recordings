@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 1.13.1
+KM003C Offline Recordings for Mac 1.14.0
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -8,9 +8,12 @@ KM003C Offline Recordings for Mac 1.13.1
 4. Select a recording, choose Compatible CSV or Raw JSON, then click Export and pick where to
    save it. Choose Back to Devices to switch back to the meter picker.
 
-Choose View Graph to inspect a recording directly. Hover for exact values
+Choose Raw Graph to inspect the stored samples including any Wh drops.
+View Graph previews the exported CSV. Click the Wh reset button to visit
+each likely restart. Save CSV from either view and open the file to verify
+the result. Opening an existing CSV does not apply further corrections. Hover for exact values
 or press the left and right arrow keys to move one sample at a time.
-Use Save CSV to keep the graph data without downloading the recording again.
+Saving from the raw view converts those same samples without another download.
 If the meter summary differs from the last reading, Raw JSON lets you
 review the two sets of signed counters before saving.
 
@@ -18,11 +21,12 @@ USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
 does not write settings, erase recordings, flash firmware, or send your data
 to a server. Raw JSON preserves the original signed device counters. Compatible
-CSV and direct graphs show the magnitude of each stored Wh and Ah reading,
-including the first. The last row uses the meter summary for each available
-total, falling back to the last sample for any missing total.
+CSV and both graphs use positive magnitudes. Raw Graph keeps the last sample.
+CSV uses available meter summary totals. After a likely energy reset, CSV
+carries the previous segment’s Wh forward. Energy during gaps is unknown.
+Capacity is unchanged by this correction.
 
-This Universal build contains Apple Silicon and Intel executables. It was
+This build requires Apple Silicon and macOS 12 or later. It was
 cross-built and is not Apple-notarized. Apple explains first-launch checks at:
 https://support.apple.com/en-us/102445
 Never disable Gatekeeper or other Mac security features.

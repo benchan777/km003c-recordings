@@ -138,15 +138,12 @@ static NSString *kmMacModel(void) {
     return [NSString stringWithUTF8String:model]?:@"Unavailable";
 }
 
-// Use the host CPU brand even when the Intel slice is running under Rosetta.
 static NSString *kmMacCPU(void) {
     char cpu[256]={0};
     size_t length=sizeof(cpu);
     if(sysctlbyname("machdep.cpu.brand_string",cpu,&length,NULL,0)==0 && cpu[0])
         return [NSString stringWithUTF8String:cpu]?:@"Unavailable";
-    int arm=0;
-    length=sizeof(arm);
-    return sysctlbyname("hw.optional.arm64",&arm,&length,NULL,0)==0 && arm ? @"Apple Silicon":@"Intel";
+    return @"Apple Silicon";
 }
 
 static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
@@ -194,7 +191,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic,strong) NSView *catalogView;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
-@property(nonatomic,strong) NSButton *primary,*graphButton;
+@property(nonatomic,strong) NSButton *primary,*graphButton,*rawGraphButton;
 @property(nonatomic,strong) NSPopUpButton *format;
 @property(nonatomic,copy) NSArray<NSString *> *rows, *actions;
 @property(nonatomic,copy) NSString *back, *detailsHeading;
@@ -361,7 +358,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                 NSString *error=reply[@"error"];
                 if(graph) {
                     if(job.cancelled || [reply[@"cancelled"] boolValue])return;
-                    if(!error && job.graphCSV.length) {
+                    if(!error && job.graphSource.length) {
                         // Keep the existing list, scroll position and export format.
                         // A changed catalog must be refreshed before returning to it.
                         if(reply[@"entries"]) {
@@ -371,7 +368,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                         if(reply[@"entries"] || self.status.length) {
                             self.status=nil;self.savedCSV=nil;[self render];
                         }
-                        [self displayGraph:[job takeGraph] name:request[@"item"][@"filename"] sourceCSV:job.graphCSV];
+                        [self displayGraph:[job takeGraph] name:request[@"item"][@"filename"] sourceData:job.graphSource];
                         return;
                     }
                     self.status=[NSString stringWithFormat:@"Could not open the graph. %@",error?:@"No readings received."];
@@ -408,12 +405,13 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)saveGraphCSV:(NSButton *)sender {
     if(self.job || self.window.attachedSheet || ![self.window.contentView isKindOfClass:KMGraphView.class])return;
     KMGraphView *graph=(KMGraphView *)self.window.contentView;
-    NSData *bytes=graph.sourceCSV;
+    BOOL raw=graph.rawMeter;
+    NSData *bytes=graph.sourceData;
     if(!bytes.length)return;
     NSSavePanel *panel=NSSavePanel.savePanel;
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText];
     panel.nameFieldStringValue=kmExportName(graph.recordingName,YES);
-    panel.message=@"Save all readings from this recording under a new filename.";
+    panel.message=@"Save the standard CSV with meter totals and any detected Wh resets corrected.";
     panel.canCreateDirectories=YES;
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         if(response!=NSModalResponseOK || !panel.URL || self.finished)return;
@@ -421,7 +419,12 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         sender.enabled=NO;sender.title=@"Saving…";
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
             @autoreleasepool {
-                NSString *issue=[job saveBytes:bytes];
+                NSString *issue=nil;
+                if(raw){
+                    NSString *log=[[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+                    NSDictionary *result=[job execute:@{@"kind":@"saveGraphCSV",@"rawLog":log}];
+                    issue=result[@"error"];
+                }else issue=[job saveBytes:bytes];
                 dispatch_async(dispatch_get_main_queue(),^{
                     self.job=nil;
                     if(self.finished){[NSApp terminate:nil];return;}
@@ -444,9 +447,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)viewRecording:(id)sender {
     if(self.job || self.window.attachedSheet || self.catalogView || self.devices || self.storage)return;
-    [self transferRecording:YES];
+    [self transferRecording:YES rawGraph:sender==self.rawGraphButton];
 }
-- (void)transferRecording:(BOOL)graph {
+- (void)transferRecording:(BOOL)graph rawGraph:(BOOL)rawGraph {
     if(self.selection<0 || self.selection>=(NSInteger)self.entries.count)return;
     self.loadTicket++;
     self.initial=self.selection;self.formatIndex=self.format.indexOfSelectedItem;
@@ -456,7 +459,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.status=@"The meter did not save a valid interval. Try Raw JSON.";
         [self render];return;
     }
-    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv)};
+    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv),@"rawGraph":@(rawGraph)};
     if(graph) {
         [self run:request destination:nil];
         return;
@@ -573,7 +576,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.initial=self.selection;
         self.device=self.meters[self.selection];
         [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
-    } else if([action isEqual:@"Export…"]) [self transferRecording:NO];
+    } else if([action isEqual:@"Export…"]) [self transferRecording:NO rawGraph:NO];
     else if([action isEqual:@"Back to Devices"]) {
         self.devices=YES;self.storage=NO;self.status=nil;self.savedCSV=nil;
         NSUInteger index=[self.meters indexOfObject:self.device];
@@ -607,13 +610,13 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         [self.window makeFirstResponder:self.table?:self.primary];
     } else [self navigate:self.back];
 }
-- (void)displayGraph:(KMGraph)g name:(NSString *)name sourceCSV:(NSData *)source {
+- (void)displayGraph:(KMGraph)g name:(NSString *)name sourceData:(NSData *)source {
     if(!self.catalogView){
         self.catalogView=self.window.contentView;
     }
-    KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceCSV:source];
+    KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceData:source];
     self.window.contentView=graph;
-    self.window.title=[(source?@"Meter Graph — ":@"CSV Graph — ") stringByAppendingString:name];
+    self.window.title=[(g.rawMeter?@"Raw Graph — ":source?@"CSV Preview — ":@"CSV Graph — ") stringByAppendingString:name];
     self.window.acceptsMouseMovedEvents=YES;
     [self.window makeFirstResponder:graph];
 }
@@ -645,7 +648,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                     alert.messageText=@"Could not open graph";alert.informativeText=issue;
                     [alert addButtonWithTitle:@"OK"];
                     [alert beginSheetModalForWindow:self.window completionHandler:nil];
-                }else [self displayGraph:owned name:url.lastPathComponent sourceCSV:nil];
+                }else [self displayGraph:owned name:url.lastPathComponent sourceData:nil];
             });
         }
     });
@@ -832,7 +835,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSString *system=[NSString stringWithFormat:@"macOS %ld.%ld.%ld",(long)os.majorVersion,(long)os.minorVersion,(long)os.patchVersion];
     [self showSheet:name subtitle:[NSString stringWithFormat:@"Version %@   ·   Build %@",version,build]
         rows:@[@[@"Mac model",kmMacModel()],@[@"Processor",kmMacCPU()],@[@"System",system],
-               @[@"Compatibility",@"Apple Silicon and Intel"],
+               @[@"Compatibility",@"Apple Silicon (arm64)"],
                @[@"USB library",self.info[@"KMUSBVersion"]?:@"km003c-rs"],
                @[@"Export formats",@"Compatible CSV and raw JSON"],
                @[@"KM003C USB",@"Checking…"],@[@"Meter serial",@"—"],
@@ -877,6 +880,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)tableViewSelectionDidChange:(NSNotification *)notice {
     self.primary.enabled=!self.job && self.selection>=0;
     self.graphButton.enabled=self.primary.enabled;
+    self.rawGraphButton.enabled=self.primary.enabled;
 }
 - (void)addColumn:(NSString *)key title:(NSString *)title width:(CGFloat)width {
     NSTableColumn *c=[[NSTableColumn alloc] initWithIdentifier:key];
@@ -895,11 +899,14 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
         self.graphButton.image=symbol(@"chart.xyaxis.line",14);
         self.graphButton.imagePosition=NSImageLeft;
-        self.graphButton.toolTip=@"Download and graph the selected recording without saving a file (⌘G)";
+        self.graphButton.toolTip=@"Preview the CSV with likely Wh resets corrected (⌘G)";
         self.graphButton.keyEquivalent=@"g";
         self.graphButton.keyEquivalentModifierMask=NSEventModifierFlagCommand;
-        place(root,self.graphButton,-22,y-6,146,35);
-        place(root,total,-180,y+2,150,20);
+        self.rawGraphButton=button(@"Raw Graph",self,@selector(viewRecording:));
+        self.rawGraphButton.toolTip=@"Inspect stored readings directly, including Wh drops, with no CSV conversion";
+        place(root,self.graphButton,-144,y-6,136,35);
+        place(root,self.rawGraphButton,-22,y-6,118,35);
+        place(root,total,-290,y+2,138,20);
         y+=5;
     }else place(root,total,-26,y+2,152,20);
     NSView *box=panel(card(),15);
@@ -959,7 +966,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         [self.format addItemsWithTitles:self.data[@"formats"]];
         [self.format selectItemAtIndex:[self.data[@"format"] integerValue]];
         self.format.accessibilityLabel=@"Export format";
-        self.format.toolTip=@"CSV shows positive values and uses the meter’s energy and capacity totals. Raw JSON keeps the original signs.";
+        self.format.toolTip=@"CSV shows positive values and corrects likely Wh resets. Raw JSON keeps the original signs.";
         place(root,self.format,-right-30,-20,168,36);
     }
 }
@@ -1000,7 +1007,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)render {
     self.table.delegate=nil;self.table.dataSource=nil;
-    self.table=nil;self.format=nil;self.refreshButton=nil;self.graphButton=nil;
+    self.table=nil;self.format=nil;self.refreshButton=nil;self.graphButton=nil;self.rawGraphButton=nil;
     self.window.contentView=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];

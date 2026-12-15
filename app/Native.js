@@ -22,19 +22,51 @@ function counterText(sample, summary) {
     if (!meterInteger(count)) throw Error("The recording is missing a valid energy or capacity counter.");
     return (Math.abs(count) / 1000000).toFixed(6);
 }
-function makeCsv(log, update) {
+// Same integer µWh rules as Android Samples. Ignore ordinary dips,
+// direction reversals, immediate rebounds and an unconfirmed final drop.
+function energyResets(samples) {
+    const resets=[];
+    for(let i=1;i+1<samples.length;i++){
+        const before=samples[i-1].energy_uwh, after=samples[i].energy_uwh;
+        const prior=Math.abs(before), now=Math.abs(after), next=Math.abs(samples[i+1].energy_uwh);
+        if(before*after>=0 && prior>=10 && (i===1 || prior>=Math.abs(samples[i-2].energy_uwh)) &&
+           now*100<=prior*15 && next>=now && next*2<=prior &&
+           (i+2>=samples.length || Math.abs(samples[i+2].energy_uwh)*5<prior*4)) resets.push(i);
+    }
+    return resets;
+}
+function energyText(sample, summary, carry) {
+    if(!carry)return counterText(sample,summary);
+    if(!meterInteger(sample))throw Error("Invalid energy counter.");
+    const raw=Math.abs(sample);
+    let value=carry+raw;
+    if(meterInteger(summary)){
+        const end=Math.abs(summary);
+        // A whole-recording total already includes the carry.
+        if(end>=value)value=end;
+        else if(end>=raw && (end-raw)*2<carry)value=carry+end;
+    }
+    return (value/1000000).toFixed(6);
+}
+function makeCsv(log, update, detected) {
     const meta = log.metadata;
     const ms = number(meta.interval_ms, "sample interval");
     if (!Number.isInteger(ms) || ms <= 0) throw Error("The meter did not save a valid interval. Try Raw JSON.");
     if (!Array.isArray(log.samples) || log.samples.length !== meta.sample_count || !log.samples.length)
         throw Error("The downloaded recording was empty or incomplete.");
+    const resets = detected || energyResets(log.samples);
+    let carry=0, segment=0;
     const csv = [header];
     const last = log.samples.length - 1;
     log.samples.forEach((r, i) => {
         if (r.index !== i) throw Error("The recording has a missing or out-of-order reading.");
         const v = number(r.voltage_uv, "voltage") / 1000000;
         const a = number(r.current_ua, "current") / 1000000;
-        const wh = counterText(r.energy_uwh, i === last ? meta.final_energy_uwh : undefined);
+        if (resets[segment] === i) {
+            carry += Math.abs(log.samples[i-1].energy_uwh);
+            segment++;
+        }
+        const wh = energyText(r.energy_uwh, i === last ? meta.final_energy_uwh : undefined, carry);
         const ah = counterText(r.charge_uah, i === last ? meta.final_charge_uah : undefined);
         const vd = Number(Math.abs(v).toFixed(3)), ad = Number(Math.abs(a).toFixed(3));
         csv.push([plain(vd), plain(ad), compact(vd * ad), ad ? compact(vd / ad) : "0",
@@ -128,7 +160,7 @@ function same(a,b) {
 }
 // Only a final total discrepancy is reviewable. Never synthesize, scale or
 // reserialize raw readings. Save the unmodified helper response on approval.
-function reviewRaw(log) {
+function validateRaw(log) {
     const meta=log.metadata;
     if(!meterInteger(meta.final_charge_uah) || !meterInteger(meta.final_energy_uwh))
         throw Error("The recording summary is missing valid counters.");
@@ -138,6 +170,10 @@ function reviewRaw(log) {
            !meterInteger(r.charge_uah) || !meterInteger(r.energy_uwh))
             throw Error("The recording has an invalid or out-of-order reading.");
     }
+}
+function reviewRaw(log) {
+    validateRaw(log);
+    const meta=log.metadata;
     const last=log.samples[log.samples.length-1];
     if(last.charge_uah===meta.final_charge_uah && last.energy_uwh===meta.final_energy_uwh)return true;
     if(!kmStage("Final totals differ",0,0))return false;
@@ -149,10 +185,11 @@ function reviewRaw(log) {
 
 function download(job) {
     const graph=job.kind==="graph";
-    const device=job.device, csv=graph || job.csv, selected=job.item;
+    const rawGraph=graph && job.rawGraph;
+    const device=job.device, csv=!rawGraph && (graph || job.csv), selected=job.item;
     let current=selected, slot=job.index, updated=null, retried=false, refreshed=false;
     for(let attempt=0;attempt<3;attempt++) {
-        if(csv && !(current.interval_ms>0))throw Error("The meter did not save a valid interval. Try Raw JSON.");
+        if((csv || graph) && !(current.interval_ms>0))throw Error("The meter did not save a valid interval. Try Raw JSON.");
         kmStage(attempt?"Reconnecting to meter":"Checking recording",0,current.sample_count);
         let original;
         try {
@@ -194,14 +231,16 @@ function download(job) {
            parsed.samples.length!==current.sample_count || !parsed.samples.length)
             throw Error("The recording changed or the transfer was incomplete.");
         let text=original;
-        if(csv){
+        const resets=graph?energyResets(parsed.samples):undefined;
+        if(rawGraph)validateRaw(parsed);
+        else if(csv){
             kmStage("Converting to CSV",0,current.sample_count);
             text=makeCsv(parsed,(n,total)=>{
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
-            });
+            },resets);
         }
         else if(!reviewRaw(parsed))return {cancelled:true};
-        const issue=graph?kmGraph(text):kmSave(text);
+        const issue=rawGraph?kmRawGraph(original,resets):graph?kmGraph(text,resets):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};
         return updated?Object.assign(result,catalogInfo(updated)):result;
@@ -211,6 +250,10 @@ function download(job) {
 function performJob(input) {
     try {
         const job=JSON.parse(input);
+        if(job.kind==="saveGraphCSV"){
+            const issue=kmSave(makeCsv(JSON.parse(job.rawLog)));
+            return JSON.stringify(issue?{error:issue}:{});
+        }
         if(job.kind==="about")return JSON.stringify(usbDetails(job.device||{}));
         if(job.kind==="devices"){
             return JSON.stringify({devices:devices().map(d=>{

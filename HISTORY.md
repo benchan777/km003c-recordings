@@ -397,3 +397,12 @@ Start, End and Width update as you zoom or pan. Graph times are rounded to whole
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.8.1.apk`
 - SHA-256 `186e7e5a84104c257ee5b9fed8824c064829e1170334812438158bf7815cfeec`
+
+## Mac 1.14.0 · Raw graphs and Wh recovery
+
+Raw Graph reads stored samples directly. View Graph previews the CSV. Click the Wh reset button to inspect each likely restart. CSV carries the last saved Wh forward across resets. Energy used during gaps is unknown. This release requires Apple Silicon.
+
+- Build 31 · `mac-v1.14.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.14.0.zip`
+- SHA-256 `130351426c72f7fbd92a8a2c7b91a6085b6acf023500849b93ceee69dc7332bc`
