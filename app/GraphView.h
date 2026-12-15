@@ -92,11 +92,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     CGFloat _dragX;
     double _panStart,_left,_right;
 }
-- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner;
+@property(nonatomic,strong,readonly) NSData *sourceCSV;
+@property(nonatomic,copy,readonly) NSString *recordingName;
+- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceCSV:(NSData *)source;
 @end
 
 @implementation KMGraphView
-- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner {
+- (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceCSV:(NSData *)source {
     if((self=[super initWithFrame:NSMakeRect(0,0,892,638)])){
         _g=graph;
         _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:@"KMGraphVisible"]&KM_ALL;
@@ -107,7 +109,14 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         place(self,back,15,9,83,35);
         NSTextField *file=text(title,18,NSFontWeightSemibold,rgb(0xf5f8fd));
         file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
-        place(self,file,112,14,-173,26);
+        place(self,file,112,14,source?-291:-157,26);
+        if(source){
+            _sourceCSV=source;_recordingName=[title copy];
+            NSButton *save=button(@"Save CSV…",owner,@selector(saveGraphCSV:));
+            save.keyEquivalent=@"s";save.keyEquivalentModifierMask=NSEventModifierFlagCommand;
+            save.toolTip=@"Save all readings without downloading again (⌘S)";
+            place(self,save,-150,9,130,35);
+        }
         place(self,button(@"Open CSV…",owner,@selector(openCSV:)),-15,9,131,35);
 
         NSStackView *stack=[[NSStackView alloc] init];
@@ -360,6 +369,19 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_dirty)return;
     _dirty=NO;
     _c=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
+    double measured[6]={0};
+    NSDictionary *tickFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium]};
+    NSDictionary *unitFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightBold]};
+    for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];
+        KMAxis a=_c.axis[col];
+        measured[col]=[kmUnits[col] sizeWithAttributes:unitFont].width;
+        for(int j=0;j<=_c.divisions;j++){
+            NSString *label=kmTick(a.low+j*a.step,a.step,76);
+            measured[col]=MAX(measured[col],[label sizeWithAttributes:tickFont].width);
+        }
+    }
+    kmLayoutAxes(&_c,_cacheSize.width,measured);
     for(int k=0;k<_c.count;k++)[self buildTrace:_c.column[k]];
     BOOL hideRange=!_fullRange && !_c.clipped;
     if(hideRange!=_rangeButton.hidden)_rangeButton.hidden=hideRange;
@@ -397,12 +419,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     for(int k=0;k<_c.count;k++) {
         int col=_c.column[k];KMAxis a=_c.axis[col];NSColor *color=kmColor(col);
         BOOL before=k<left;
-        CGFloat x=before?_c.x-(left-k)*_c.slot-4:NSMaxX(r)+(k-left)*_c.slot+10;
-        CGFloat width=_c.slot-6;
+        CGFloat x=_c.labelX[col];
+        CGFloat width=_c.labelWidth[col];
         NSTextAlignment align=before?NSTextAlignmentRight:NSTextAlignmentLeft;
         graphLabel(kmUnits[col],x,_c.y-26,width,12,NSFontWeightBold,color,align);
         for(int j=0;j<=rows;j++){
-            NSString *label=kmTick(a.low+(rows-j)*a.step,a.step,width);
+            NSString *label=kmTick(a.low+(rows-j)*a.step,a.step,76);
             CGFloat y=_c.y+_c.h*j/rows;
             CGFloat size=kmFit(label,width,11,8);
             graphLabel(label,x,y-.64*size,width,size,NSFontWeightMedium,color,align);

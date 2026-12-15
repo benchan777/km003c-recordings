@@ -4,7 +4,7 @@ const device={bus:"1",address:7,serial:"A'B"},item={filename:"A04.d",interval_ms
 const samples=Array.from({length:4376},(_,index)=>({index,voltage_uv:10000000,current_ua:1000000,charge_uah:0,energy_uwh:0}));
 const job={kind:"export",index:1,device,item,csv:true};
 function test(options={}){
-    const calls=[],stages=[],files=[],questions=[];
+    const calls=[],stages=[],files=[],graphs=[],questions=[];
     let delays=0,attempt=0;
     const log=JSON.stringify({metadata:options.item||item,samples:options.samples||samples});
     const c=vm.createContext({
@@ -16,11 +16,12 @@ function test(options={}){
             return error?{error}:{output:log};
         },
         kmDelay:()=>delays++,kmConfirm:m=>{questions.push(m);return !!options.approve;},
+        kmGraph:data=>{if(options.graphError)return "Invalid graph";graphs.push(data);return "";},
         kmSave:data=>{if(options.exists)return "File exists";files.push(data);return "";}
     });
     vm.runInContext(code,c);
     const result=JSON.parse(c.performJob(JSON.stringify({...job,...options.job})));
-    return {calls,stages,files,questions,delays,log,result};
+    return {calls,stages,files,graphs,questions,delays,log,result};
 }
 const good=test();
 assert.equal(good.result.count,4376);
@@ -49,3 +50,28 @@ assert.equal(confirm.files[0].trim().split(",").at(-1),"21875000");
 assert.equal(test({...changed,fresh:[next,next],approve:true}).files.length,0);
 assert.equal(test({...changed,item,fresh:[item]}).files.length,1);
 console.log("CSV, raw JSON, progress, interval, validation, retry, selection changes, cancellation and save errors passed.");
+// Direct viewing always uses compatible CSV, even when Raw JSON is selected
+// for the next export. There should be no second download or file write.
+const view={kind:"graph",csv:false};
+const direct=test({job:view});
+assert.equal(direct.result.count,4376);
+assert.deepEqual(direct.calls,good.calls);
+assert.deepEqual(direct.stages,good.stages);
+assert.deepEqual(direct.files,[]);
+assert.deepEqual(direct.graphs,good.files);
+const retryView=test({job:view,errors:["USB timeout"]});
+assert.equal(retryView.calls.length,2);
+assert.deepEqual(retryView.files,[]);
+assert.deepEqual(retryView.graphs,good.files);
+const stale=test({...changed,job:view,approve:true});
+assert.equal(stale.result.index,0);assert.equal(stale.questions.length,1);
+assert.match(stale.questions[0],/View the updated recording/);
+assert.deepEqual(stale.graphs,confirm.files);
+assert.deepEqual(stale.files,[]);
+for(const opts of [changed,{cancel:true},{samples:samples.slice(1)},{errors:["bad packet"]},
+    {graphError:true},{job:{item:{...item,interval_ms:0}}}]){
+    const r=test({...opts,job:{...view,...opts.job}});
+    assert(r.result.error || r.result.cancelled);
+    assert(!r.files.length && !r.graphs.length);
+}
+console.log("Graph opens from one simulated download, matches CSV byte-for-byte, and handles retry, catalog changes, cancellation and invalid data.");

@@ -190,3 +190,12 @@ Plot multiple traces with independent scales and a shared cursor. Click a tile t
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.8.0.zip`
 - SHA-256 `68ff79414977a9cbc07d516cc359cd87a1b045d802ae2da34425fadf5d9a9f1d`
+
+## Mac 1.8.1 · Graphs straight from the meter
+
+View Graph opens a recording without saving a file. Save CSV keeps a copy without a second download. Tighter axis spacing leaves more room for the plot.
+
+- Build 17 · `mac-v1.8.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.8.1.zip`
+- SHA-256 `a59bfbbc127b4e8282bbfe6d44e986ce4df4a0482b5847c43134203ef99bd0fa`

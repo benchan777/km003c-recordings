@@ -80,7 +80,8 @@ function same(a,b) {
     return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
 }
 function download(job) {
-    const device=job.device, csv=job.csv, selected=job.item;
+    const graph=job.kind==="graph";
+    const device=job.device, csv=graph || job.csv, selected=job.item;
     let current=selected, slot=job.index, updated=null, retried=false, refreshed=false;
     for(let attempt=0;attempt<3;attempt++) {
         if(csv && !(current.interval_ms>0))throw Error("The meter did not save a valid interval. Try Raw JSON.");
@@ -104,7 +105,7 @@ function download(job) {
                 const next=fresh[slot];
                 if(!same(next,current) && !kmConfirm(current.filename+" changed from "+current.sample_count+
                    " readings at "+current.interval_ms/1000+" s to "+next.sample_count+" at "+next.interval_ms/1000+
-                   " s. Export the updated recording?"))return {cancelled:true};
+                   " s. "+(graph?"View":"Export")+" the updated recording?"))return {cancelled:true};
                 current=next;
                 continue;
             }
@@ -128,7 +129,7 @@ function download(job) {
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
             });
         }
-        const issue=kmSave(text);
+        const issue=graph?kmGraph(text):kmSave(text);
         if(issue)throw Error(issue);
         return {count:current.sample_count,ms:current.interval_ms,index:slot,entries:updated||undefined,records:updated?updated.map(rowInfo):undefined};
     }
@@ -147,7 +148,7 @@ function performJob(input) {
             const entries=catalog(job.device);
             return JSON.stringify({entries,records:entries.map(rowInfo)});
         }
-        if(job.kind==="export")return JSON.stringify(download(job));
+        if(job.kind==="export" || job.kind==="graph")return JSON.stringify(download(job));
         throw Error("Unknown command");
     } catch(e) {
         return JSON.stringify({error:String(e.message||e).replace(/\s+/g," ").trim().slice(0,260)});

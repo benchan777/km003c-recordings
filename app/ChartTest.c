@@ -8,6 +8,26 @@ static KMGraph readFile(const char *path){
 static void check(KMGraph *g,unsigned mask,double w,double h,int full) {
     KMChart c=kmChart(g,mask,full,w,h);
     assert(c.x>=24 && c.w>=305 && c.x+c.w<=w-24 && c.h>=260);
+    double widths[]={45.7,17.8,14,59.6,28,62};
+    for(int trial=0;trial<2;trial++){
+        if(trial)for(int j=0;j<6;j++)widths[j]=110;
+        kmLayoutAxes(&c,w,widths);
+        assert(c.w>=306);
+        double end=24;
+        for(int k=0;k<c.count;k++){
+            int col=c.column[k];
+            if(k==(c.count+1)/2){assert(end+10==c.x);end=c.x+c.w+10;}
+            else if(k>0)end+=12;
+            assert(c.labelX[col]==end && c.labelWidth[col]>=22);
+            end+=c.labelWidth[col];
+        }
+        assert(end<=w-24);
+        if(!trial && mask==KM_DEFAULT){
+            assert(c.labelX[1]-c.labelX[0]==60);
+            assert(c.labelX[4]-c.labelX[2]==34);
+            assert(c.w==w-214);
+        }
+    }
     assert(c.first<=g->selected && c.last>=g->selected);
     unsigned actual=0;
     for(int k=0;k<c.count;k++) {

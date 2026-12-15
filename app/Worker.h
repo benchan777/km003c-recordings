@@ -2,7 +2,11 @@
 #include <unistd.h>
 
 // One job at a time. Only immutable snapshots cross to the window's timer.
-@interface KMJob:NSObject
+@interface KMJob:NSObject {
+    KMGraph _graph;
+}
+@property(nonatomic,strong,readonly) NSData *graphCSV;
+- (KMGraph)takeGraph;
 @property(atomic,strong) NSDictionary *progress;
 @property(atomic,strong) NSTask *task;
 @property(atomic) BOOL cancelled,committing;
@@ -104,8 +108,27 @@
     NSString *output=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
     return output?@{@"output":output}:@{@"error":@"Unable to read the USB helper response."};
 }
+// The raw USB capture is private to the job. Keep the converted CSV in
+// memory for an optional later save. kmRead owns its own mutable copy.
+- (NSString *)prepareGraph:(NSString *)text {
+    if(![self stage:@"Preparing graph" done:0 total:0])return @"Cancelled";
+    NSData *data=[text dataUsingEncoding:NSUTF8StringEncoding];
+    int line=0;
+    if(!data.length || !kmRead(&_graph,data.bytes,data.length,&line))
+        return @"Could not plot the readings from this recording.";
+    _graphCSV=data;
+    return @"";
+}
+- (KMGraph)takeGraph {
+    KMGraph result=_graph;
+    _graph=(KMGraph){0};
+    return result;
+}
+- (void)dealloc { kmFree(&_graph); }
 - (NSString *)save:(NSString *)text {
-    NSData *bytes=[text dataUsingEncoding:NSUTF8StringEncoding];
+    return [self saveBytes:[text dataUsingEncoding:NSUTF8StringEncoding]];
+}
+- (NSString *)saveBytes:(NSData *)bytes {
     if(!bytes.length || !self.destination)return @"Missing export data or destination.";
     @synchronized(self) {
         if(self.cancelled)return @"Cancelled";
@@ -135,6 +158,7 @@
             return !self.cancelled;
         };
         ctx[@"kmDelay"]=^{[NSThread sleepForTimeInterval:1.0];};
+        ctx[@"kmGraph"]=^NSString *(NSString *text){return [self prepareGraph:text];};
         ctx[@"kmSave"]=^NSString *(NSString *text){return [self save:text];};
         [ctx evaluateScript:script];
         if(ctx.exception)return @{@"error":ctx.exception.toString};

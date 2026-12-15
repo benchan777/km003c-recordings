@@ -119,6 +119,15 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 #import "Worker.h"
 #import "Progress.h"
 
+static NSString *kmExportName(NSString *filename,BOOL csv) {
+    NSString *base=[filename componentsSeparatedByString:@"."].firstObject;
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"] invertedSet];
+    base=[[base componentsSeparatedByCharactersInSet:invalid] componentsJoinedByString:@""];
+    if(!base.length)base=@"recording";
+    if(base.length>48)base=[base substringToIndex:48];
+    return [base stringByAppendingString:csv?@"-converted.csv":@"-raw.json"];
+}
+
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
 @property(nonatomic,strong) NSDictionary *device,*data,*info;
 @property(nonatomic,strong) NSArray *meters,*entries,*records;
@@ -134,7 +143,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 @property(nonatomic,strong) NSView *catalogView;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
-@property(nonatomic,strong) NSButton *primary;
+@property(nonatomic,strong) NSButton *primary,*graphButton;
 @property(nonatomic,strong) NSPopUpButton *format;
 @property(nonatomic,copy) NSArray<NSString *> *rows, *actions;
 @property(nonatomic,copy) NSString *back, *detailsText;
@@ -153,7 +162,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     BOOL cancelling=job.cancelled;
     self.confirmButton.hidden=(!question || cancelling);
     self.cancelButton.enabled=!cancelling && !job.committing;
-    NSString *stage=p[@"stage"]?:@"Preparing export";
+    NSString *stage=p[@"stage"]?:(job.destination?@"Preparing export":@"Preparing graph");
     int done=[p[@"done"] intValue],total=[p[@"total"] intValue];
     BOOL usb=[stage isEqual:@"Downloading over USB"];
     BOOL measured=total>0 && (usb || [stage isEqual:@"Converting to CSV"]);
@@ -201,15 +210,15 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 }
 - (void)cancelExport:(id)sender { [self.job cancel]; [self refreshProgress]; }
 - (void)confirmExport:(id)sender { [self.job accept]; [self refreshProgress]; }
-- (void)beginProgress:(NSURL *)file {
+- (void)beginProgress:(NSString *)filename graph:(BOOL)graph {
     NSWindow *panel=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,482,246)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
     self.progressSheet=panel;
-    panel.title=@"Export recording";panel.titleVisibility=NSWindowTitleHidden;
+    panel.title=graph?@"Load graph":@"Export recording";panel.titleVisibility=NSWindowTitleHidden;
     panel.titlebarAppearsTransparent=YES;panel.releasedWhenClosed=NO;panel.backgroundColor=paper();
     NSView *root=panel.contentView;
-    place(root,text(@"EXPORT RECORDING",11,NSFontWeightBold,accent()),24,4,-24,16);
-    NSTextField *name=text(file.lastPathComponent,20,NSFontWeightSemibold,ink());
+    place(root,text(graph?@"LOAD GRAPH":@"EXPORT RECORDING",11,NSFontWeightBold,accent()),24,4,-24,16);
+    NSTextField *name=text(filename,20,NSFontWeightSemibold,ink());
     name.lineBreakMode=NSLineBreakByTruncatingMiddle;
     place(root,name,23,24,-24,29);
     self.phase=text(@"",15,NSFontWeightSemibold,ink());
@@ -236,7 +245,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     self.cancelButton=button(@"Cancel",self,@selector(cancelExport:));
     self.cancelButton.keyEquivalent=@"\033";
     place(root,self.cancelButton,-22,-16,104,36);
-    self.confirmButton=button(@"Export Updated",self,@selector(confirmExport:));
+    self.confirmButton=button(graph?@"View Updated":@"Export Updated",self,@selector(confirmExport:));
     place(root,self.confirmButton,-135,-16,161,36);
     [self refreshProgress];
     [self.window beginSheet:panel completionHandler:nil];
@@ -250,7 +259,9 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     KMJob *job=[KMJob new];
     self.job=job;
     job.destination=file;
-    if(file) [self beginProgress:file];
+    BOOL graph=[request[@"kind"] isEqual:@"graph"];
+    BOOL transfer=graph || file!=nil;
+    if(transfer) [self beginProgress:graph?request[@"item"][@"filename"]:file.lastPathComponent graph:graph];
     else {
         self.primary.enabled=NO;
         if(!self.rows.count || ![request[@"kind"] isEqual:@"devices"])
@@ -263,7 +274,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         @autoreleasepool {
             NSDictionary *reply=[job execute:request];
             dispatch_async(dispatch_get_main_queue(),^{
-                if(file) {
+                if(transfer) {
                     [self.timer invalidate];self.timer=nil;
                     [self.bar stopAnimation:nil];
                     [self.activity stopAnimation:nil];self.activity=nil;
@@ -285,6 +296,24 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
                     return;
                 }
                 NSString *error=reply[@"error"];
+                if(graph) {
+                    if(job.cancelled || [reply[@"cancelled"] boolValue])return;
+                    if(!error && job.graphCSV.length) {
+                        // Keep the existing list, scroll position and export format.
+                        // A changed catalog must be refreshed before returning to it.
+                        if(reply[@"entries"]) {
+                            self.entries=reply[@"entries"];self.records=reply[@"records"];
+                            self.initial=[reply[@"index"] integerValue];
+                        }
+                        if(reply[@"entries"] || self.status.length) {
+                            self.status=nil;self.savedCSV=nil;[self render];
+                        }
+                        [self displayGraph:[job takeGraph] name:request[@"item"][@"filename"] sourceCSV:job.graphCSV];
+                        return;
+                    }
+                    self.status=[NSString stringWithFormat:@"Could not open the graph. %@",error?:@"No readings received."];
+                    self.savedCSV=nil;[self render];return;
+                }
                 self.savedCSV=nil;self.status=nil;
                 if(error) {
                     self.status=[NSString stringWithFormat:@"%@ failed. %@",file?@"Export":@"USB read",error];
@@ -313,27 +342,67 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         }
     });
 }
-- (void)saveRecording {
+- (void)saveGraphCSV:(NSButton *)sender {
+    if(self.job || self.window.attachedSheet || ![self.window.contentView isKindOfClass:KMGraphView.class])return;
+    KMGraphView *graph=(KMGraphView *)self.window.contentView;
+    NSData *bytes=graph.sourceCSV;
+    if(!bytes.length)return;
+    NSSavePanel *panel=NSSavePanel.savePanel;
+    panel.allowedContentTypes=@[UTTypeCommaSeparatedText];
+    panel.nameFieldStringValue=kmExportName(graph.recordingName,YES);
+    panel.message=@"Save all readings from this recording under a new filename.";
+    panel.canCreateDirectories=YES;
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
+        if(response!=NSModalResponseOK || !panel.URL || self.finished)return;
+        KMJob *job=[KMJob new];job.destination=panel.URL;self.job=job;
+        sender.enabled=NO;sender.title=@"Saving…";
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            @autoreleasepool {
+                NSString *issue=[job saveBytes:bytes];
+                dispatch_async(dispatch_get_main_queue(),^{
+                    self.job=nil;
+                    if(self.finished){[NSApp terminate:nil];return;}
+                    sender.enabled=YES;
+                    if(issue.length){
+                        sender.title=@"Save CSV…";
+                        NSAlert *alert=[NSAlert new];alert.messageText=@"Could not save CSV";
+                        alert.informativeText=issue;
+                        [alert beginSheetModalForWindow:self.window completionHandler:nil];
+                    }else{
+                        sender.title=@"Saved ✓";
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                            if([sender.title isEqual:@"Saved ✓"])sender.title=@"Save CSV…";
+                        });
+                    }
+                });
+            }
+        });
+    }];
+}
+- (void)viewRecording:(id)sender {
+    if(self.job || self.window.attachedSheet || self.catalogView || self.devices || self.storage)return;
+    [self transferRecording:YES];
+}
+- (void)transferRecording:(BOOL)graph {
     if(self.selection<0 || self.selection>=(NSInteger)self.entries.count)return;
     self.loadTicket++;
     self.initial=self.selection;self.formatIndex=self.format.indexOfSelectedItem;
-    BOOL csv=!self.formatIndex;
+    BOOL csv=graph || !self.formatIndex;
     NSDictionary *item=self.entries[self.initial];
     if(csv && [item[@"interval_ms"] integerValue]<=0) {
         self.status=@"The meter did not save a valid interval. Try Raw JSON.";
         [self render];return;
     }
-    NSString *base=[item[@"filename"] componentsSeparatedByString:@"."].firstObject;
-    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"] invertedSet];
-    base=[[base componentsSeparatedByCharactersInSet:invalid] componentsJoinedByString:@""];
-    if(!base.length)base=@"recording";
-    if(base.length>48)base=[base substringToIndex:48];
+    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv)};
+    if(graph) {
+        [self run:request destination:nil];
+        return;
+    }
     NSSavePanel *save=NSSavePanel.savePanel;
     save.allowedContentTypes=@[csv?UTTypeCommaSeparatedText:UTTypeJSON];
-    save.nameFieldStringValue=[base stringByAppendingString:csv?@"-converted.csv":@"-raw.json"];
+    save.nameFieldStringValue=kmExportName(item[@"filename"],csv);
     save.message=@"Save the recording under a new filename.";
     save.canCreateDirectories=YES;
-    NSDictionary *request=@{@"kind":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv)};
     [save beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         if(response==NSModalResponseOK && save.URL && !self.finished)
             [self run:request destination:save.URL];
@@ -352,7 +421,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         self.initial=self.selection;
         self.device=self.meters[self.selection];
         [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
-    } else if([action isEqual:@"Export…"]) [self saveRecording];
+    } else if([action isEqual:@"Export…"]) [self transferRecording:NO];
     else if([action isEqual:@"Back to Devices"]) {
         self.devices=YES;self.storage=NO;self.status=nil;self.savedCSV=nil;
         NSUInteger index=[self.meters indexOfObject:self.device];
@@ -376,6 +445,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
             [(NSSavePanel *)self.window.attachedSheet cancel:nil];
         else [self closeSheet:nil];
     } else if(self.catalogView){
+        if(self.job)return;
         self.loadTicket++;
         self.window.contentView=self.catalogView;
         self.catalogView=nil;
@@ -384,13 +454,13 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         [self.window makeFirstResponder:self.table?:self.primary];
     } else [self navigate:self.back];
 }
-- (void)displayGraph:(KMGraph)g name:(NSString *)name {
+- (void)displayGraph:(KMGraph)g name:(NSString *)name sourceCSV:(NSData *)source {
     if(!self.catalogView){
         self.catalogView=self.window.contentView;
     }
-    KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self];
+    KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceCSV:source];
     self.window.contentView=graph;
-    self.window.title=[@"CSV Graph — " stringByAppendingString:name];
+    self.window.title=[(source?@"Meter Graph — ":@"CSV Graph — ") stringByAppendingString:name];
     self.window.acceptsMouseMovedEvents=YES;
     [self.window makeFirstResponder:graph];
 }
@@ -422,7 +492,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
                     alert.messageText=@"Could not open graph";alert.informativeText=issue;
                     [alert addButtonWithTitle:@"OK"];
                     [alert beginSheetModalForWindow:self.window completionHandler:nil];
-                }else [self displayGraph:owned name:url.lastPathComponent];
+                }else [self displayGraph:owned name:url.lastPathComponent sourceCSV:nil];
             });
         }
     });
@@ -507,6 +577,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     }];
 }
 - (void)about:(id)sender {
+    if(self.job)return;
     NSString *name=self.info[@"CFBundleDisplayName"]?:@"KM003C Offline Recordings";
     NSString *version=self.info[@"CFBundleShortVersionString"]?:@"—";
     NSString *build=self.info[@"CFBundleVersion"]?:@"—";
@@ -551,6 +622,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)notice {
     self.primary.enabled=!self.job && self.selection>=0;
+    self.graphButton.enabled=self.primary.enabled;
 }
 - (void)addColumn:(NSString *)key title:(NSString *)title width:(CGFloat)width {
     NSTableColumn *c=[[NSTableColumn alloc] initWithIdentifier:key];
@@ -565,7 +637,17 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
                     16,NSFontWeightSemibold,ink()),26,y,-180,23);
     NSTextField *total=text(count,13,NSFontWeightMedium,muted());
     total.alignment=NSTextAlignmentRight;
-    place(root,total,-26,y+2,152,20);
+    if(!self.devices && !self.storage){
+        self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
+        self.graphButton.image=symbol(@"chart.xyaxis.line",14);
+        self.graphButton.imagePosition=NSImageLeft;
+        self.graphButton.toolTip=@"Download and graph the selected recording without saving a file (⌘G)";
+        self.graphButton.keyEquivalent=@"g";
+        self.graphButton.keyEquivalentModifierMask=NSEventModifierFlagCommand;
+        place(root,self.graphButton,-22,y-6,146,35);
+        place(root,total,-180,y+2,150,20);
+        y+=5;
+    }else place(root,total,-26,y+2,152,20);
     NSView *box=panel(card(),15);
     place(root,box,24,y+32,-24,-74);
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,650,180)];
@@ -662,7 +744,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 }
 - (void)render {
     self.table.delegate=nil;self.table.dataSource=nil;
-    self.table=nil;self.format=nil;self.refreshButton=nil;
+    self.table=nil;self.format=nil;self.refreshButton=nil;self.graphButton=nil;
     self.window.contentView=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
@@ -721,8 +803,8 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         NSTextField *message=paragraph(status,color);
         message.toolTip=status;
         BOOL canView=success && [self.data[@"savedCSV"] length];
-        place(notice,message,43,9,canView?-144:-12,-5);
-        if(canView)place(notice,button(@"View Graph",self,@selector(openLastCSV:)),-10,6,123,35);
+        place(notice,message,43,9,canView?-169:-12,-5);
+        if(canView)place(notice,button(@"View Saved CSV",self,@selector(openLastCSV:)),-10,6,149,35);
     }
     [self addButtons:root];
     if(list) [self addList:root top:203+banner];

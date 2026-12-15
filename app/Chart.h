@@ -15,7 +15,7 @@ typedef struct {
 typedef struct {
     int first,last,divisions,count,clipped;
     int column[6];
-    double x,y,w,h,slot;
+    double x,y,w,h,labelX[6],labelWidth[6];
     KMAxis axis[6];
 } KMChart;
 
@@ -61,13 +61,38 @@ static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,i
 static int kmOutside(KMAxis a,double value) {
     return value<a.focus.low?-1:(value>a.focus.high?1:0);
 }
+// Each axis gets only the space needed by its widest tick or unit.
+// The plot always keeps at least 306 points at the minimum window width.
+static void kmLayoutAxes(KMChart *c,double width,const double *measured) {
+    const double margin=24,plotGap=10,axisGap=12;
+    int left=(c->count+1)/2;
+    double budget=width-306-2*margin-2*plotGap-(c->count>2?(c->count-2)*axisGap:0);
+    double maxLabel=fmin(76,floor(budget/c->count));
+    double pos=margin;
+    for(int k=0;k<c->count;k++){
+        int col=c->column[k];
+        double need=measured?ceil(measured[col])+2:44;
+        c->labelWidth[col]=kmClamp(need,22,maxLabel);
+        if(k<left){
+            c->labelX[col]=pos;
+            pos+=c->labelWidth[col]+(k+1==left?plotGap:axisGap);
+        }
+    }
+    c->x=pos;
+    pos=width-margin;
+    for(int k=c->count-1;k>=left;k--){
+        int col=c->column[k];
+        pos-=c->labelWidth[col];
+        c->labelX[col]=pos;
+        pos-=(k==left?plotGap:axisGap);
+    }
+    c->w=pos-c->x;
+}
 static KMChart kmChart(const KMGraph *g,unsigned shown,int full,double width,double height) {
     KMChart c={0};
     if(!(shown&KM_ALL))shown=KM_DEFAULT;
     for(int k=0;k<6;k++)if(shown&(1u<<kmOrder[k]))c.column[c.count++]=kmOrder[k];
-    c.slot=kmClamp(floor((width-354)/c.count),54,78);
-    c.x=24+((c.count+1)/2)*c.slot;
-    c.w=width-48-c.count*c.slot;
+    kmLayoutAxes(&c,width,NULL);
     c.y=199;c.h=fmax(60,height-c.y-118);
     c.divisions=(int)kmClamp(floor(c.h/37),5,14);
     c.first=kmAt(g,0);c.last=kmAt(g,1);
