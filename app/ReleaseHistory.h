@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.0.1", @38, @"Compact toolbar",
+          @"Smaller toolbar icons and tighter spacing leave more room for readings. On macOS 26 and later, the graph background extends beneath the native Liquid Glass toolbar."],
         @[@"2.0.0", @37, @"Liquid Glass and graph comparison",
           @"Use the unified toolbar to open files, browse storage and export. Right-click a recording for more actions. Switch between Raw and Processed at the same sample without downloading again. Liquid Glass appears on macOS 26 and later."],
         @[@"1.16.0", @36, @"Automatic recording list",

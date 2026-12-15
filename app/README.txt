@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 2.0.0
+KM003C Offline Recordings for Mac 2.0.1
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.

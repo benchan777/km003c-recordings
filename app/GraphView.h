@@ -190,6 +190,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         NSView *surface=controls;
         if(@available(macOS 26.0,*)){
             NSGlassEffectView *glass=[[NSGlassEffectView alloc] initWithFrame:controls.bounds];
+            glass.style=NSGlassEffectViewStyleRegular;
             glass.cornerRadius=20;
             glass.contentView=controls;
             surface=glass;

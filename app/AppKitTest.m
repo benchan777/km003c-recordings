@@ -31,7 +31,6 @@ int main(void) {
         [picker applicationWillFinishLaunching:[NSNotification notificationWithName:NSApplicationWillFinishLaunchingNotification object:NSApp]];
         picker.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-        picker.window.toolbarStyle=NSWindowToolbarStyleUnified;
         picker.window.releasedWhenClosed=NO;
         picker.devices=YES;picker.meters=@[];
         [picker render];
@@ -74,7 +73,12 @@ int main(void) {
         NSLog(@"Demo graph %@",result);
         assert(job.graphSource && !result[@"error"]);
         [picker displayGraph:[job takeGraph] name:@"Demo.d" sourceData:job.graphSource original:log];
-        KMGraphView *view=(KMGraphView *)picker.window.contentView;
+        KMGraphView *view=picker.activeGraph;
+        assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
+        if(@available(macOS 26.0,*)){
+            assert([picker.window.contentView isKindOfClass:NSBackgroundExtensionView.class]);
+            assert(picker.window.titlebarAppearsTransparent);
+        }
         [picker.window display];assert(view.rawMeter);
         [view zoomIn:nil];
         for(int i=0;i<2;i++){
@@ -82,10 +86,15 @@ int main(void) {
             assert(view.rawMeter==i && view.sourceData.length);
             [picker.window setContentSize:NSMakeSize(i?1150:710,580)];
             [picker.window display];
+            NSRect frame=[view convertRect:view.bounds toView:nil];
+            NSLog(@"Graph %@, content layout %@",NSStringFromRect(frame),NSStringFromRect(picker.window.contentLayoutRect));
+            assert(NSMaxY(frame)<=NSMaxY(picker.window.contentLayoutRect)+1 && frame.size.height>400);
         }
         snapshot(picker.window,@"Graph.png");
         [view editLimits:nil];[view endLimits:nil];
         [picker onClose:nil];assert(!picker.catalogView && picker.table.window==picker.window);
+        assert(!picker.activeGraph && !picker.window.titlebarAppearsTransparent);
+        assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
         picker.job=[KMJob new];
         [picker beginProgress:@"Demo.csv" graph:NO];
         [picker.job stage:@"Downloading over USB" done:4 total:8];

@@ -178,6 +178,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic,strong) NSButton *cancelButton,*confirmButton;
 @property(nonatomic,strong) NSWindow *window, *sheet;
 @property(nonatomic,strong) NSView *catalogView;
+@property(nonatomic,weak) KMGraphView *activeGraph;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
 @property(nonatomic,strong) NSButton *primary,*graphButton,*rawGraphButton;
@@ -397,8 +398,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     });
 }
 - (void)saveGraphCSV:(NSButton *)sender {
-    if(self.job || self.window.attachedSheet || ![self.window.contentView isKindOfClass:KMGraphView.class])return;
-    KMGraphView *graph=(KMGraphView *)self.window.contentView;
+    if(self.job || self.window.attachedSheet || !self.activeGraph)return;
+    KMGraphView *graph=self.activeGraph;
     BOOL raw=graph.rawMeter;
     NSData *bytes=graph.sourceData;
     if(!bytes.length)return;
@@ -605,6 +606,10 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.loadTicket++;
         if([self.catalogView isKindOfClass:NSScrollView.class])
             self.window.styleMask|=NSWindowStyleMaskFullSizeContentView;
+        else self.window.styleMask&=~NSWindowStyleMaskFullSizeContentView;
+        self.activeGraph=nil;
+        self.window.titlebarAppearsTransparent=NO;
+        self.window.appearance=nil;
         self.window.contentView=self.catalogView;
         self.catalogView=nil;
         if(self.usbPending)[self scheduleUSBCheck:0];
@@ -618,8 +623,20 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.catalogView=self.window.contentView;
     }
     KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceData:source];
-    self.window.styleMask&=~NSWindowStyleMaskFullSizeContentView;
-    self.window.contentView=graph;
+    self.activeGraph=graph;
+    if(@available(macOS 26.0,*)){
+        // Extend the graph background under the system glass. AppKit keeps
+        // the interactive graph inside the unobscured safe area.
+        self.window.styleMask|=NSWindowStyleMaskFullSizeContentView;
+        self.window.titlebarAppearsTransparent=YES;
+        self.window.appearance=graph.appearance;
+        NSBackgroundExtensionView *background=[[NSBackgroundExtensionView alloc] initWithFrame:self.window.contentView.bounds];
+        background.contentView=graph;
+        self.window.contentView=background;
+    }else{
+        self.window.styleMask&=~NSWindowStyleMaskFullSizeContentView;
+        self.window.contentView=graph;
+    }
     graph.originalLog=original;
     self.window.title=name;
     self.window.subtitle=g.rawMeter?@"Raw meter samples":source?@"CSV preview":@"CSV graph";
@@ -982,8 +999,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     place(root,self.primary,-22,-18,MAX(112,self.primary.intrinsicContentSize.width+14),36);
 }
 - (void)compareGraph:(NSSegmentedControl *)sender {
-    KMGraphView *graph=(KMGraphView *)self.window.contentView;
-    if(![graph isKindOfClass:KMGraphView.class] || !graph.originalLog)return;
+    KMGraphView *graph=self.activeGraph;
+    if(!graph.originalLog)return;
     BOOL raw=sender.selectedSegment==1;
     if(self.job || self.window.attachedSheet || raw==graph.rawMeter){
         sender.selectedSegment=graph.rawMeter?1:0;return;
@@ -997,7 +1014,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         dispatch_async(dispatch_get_main_queue(),^{
             self.job=nil;sender.enabled=YES;
             if(self.finished){[NSApp terminate:nil];return;}
-            if(self.window.contentView!=graph)return;
+            if(self.activeGraph!=graph)return;
             if(result[@"error"] || !job.graphSource){
                 sender.selectedSegment=graph.rawMeter?1:0;
                 NSAlert *alert=[NSAlert new];
@@ -1069,12 +1086,13 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         item.action=item.navigational?@selector(onClose:):[key isEqual:@"Refresh"]?@selector(refreshMeter:):
                     [key isEqual:@"Storage"]?@selector(storagePage:):@selector(openCSV:);
     }
-    item.label=key;item.image=symbol(images[key],16);
+    item.label=key;item.image=symbol(images[key],14);
     item.toolTip=item.navigational?(self.catalogView?@"Back":self.back):[key isEqual:@"Open CSV"]?@"Open CSV (⌘O)":key;
     return item;
 }
 - (BOOL)validateToolbarItem:(NSToolbarItem *)item {return !self.job && !self.window.attachedSheet;}
 - (void)updateToolbar {
+    self.window.toolbarStyle=NSWindowToolbarStyleUnifiedCompact;
     NSString *page=self.catalogView?@"Graph":self.devices?@"USB Meters":self.storage?@"Meter Storage":@"Recordings";
     if(!self.catalogView){
         self.window.title=page;self.window.subtitle=@"";
@@ -1108,7 +1126,6 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSWindowStyleMask mask=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
     self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638) styleMask:mask backing:NSBackingStoreBuffered defer:NO];
     self.window.title=@"KM003C Offline Recordings";
-    self.window.toolbarStyle=NSWindowToolbarStyleUnified;
     self.window.contentMinSize=NSMakeSize(710,580);
     self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
     self.window.delegate=self;self.window.releasedWhenClosed=NO;
