@@ -1,21 +1,22 @@
 const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/strict');
-const files=new Map(), traces=[], names=["A02-converted.csv","A02-raw.json"];
+const files=new Map(), traces=[], names=["A02-converted.csv","A02-converted.csv","A02-raw.json"];
 const exe="/app/MacOS/offline-log";
 const samples=Array.from({length:7681},(_,i)=>({index:i,voltage_uv:10000000,current_ua:1000000,
     charge_uah:Math.round(i*1000000/3600),energy_uwh:Math.round(i*10000000/3600)}));
 const selected={filename:"A02.d",sample_count:samples.length,interval_ms:1000};
 const entries=[{filename:"A01.d",sample_count:30,interval_ms:1000},selected];
+let failed=false;
 let seq=0, exportCount=0, count=0;
 function wrap(s){return {s,length:s.length,writeToFileOptionsError(path){assert(!files.has(path));files.set(path,s);return true;}};}
 const $=s=>({dataUsingEncoding:()=>wrap(s)});
 Object.assign($,{
-    NSFileManager:{defaultManager:{isExecutableFileAtPath:p=>p===exe,removeItemAtPathError(){}}},
+    NSFileManager:{defaultManager:{isExecutableFileAtPath:p=>p===exe||p===exe+"-csv",removeItemAtPathError(){}}},
     NSData:{dataWithContentsOfFile:p=>files.has(p)?wrap(files.get(p)):null},
     NSString:{alloc:{initWithDataEncoding:d=>d.s}},
     NSUTF8StringEncoding:4,NSDataWritingWithoutOverwriting:2,
     NSAlert:{alloc:{get init(){let pop;return {
        set accessoryView(v){pop=v.pop;}, addButtonWithTitle(){return {};},
-       get runModal(){pop.which=exportCount===0?0:2;return 1000;}
+       get runModal(){pop.which=exportCount===0?0:exportCount===1?1:2;return 1000;}
     };}}},
     NSView:{alloc:{initWithFrame:()=>({addSubview(v){if(v.isPopup)this.pop=v;}})}},
     NSTextField:{alloc:{initWithFrame:()=>({})}},
@@ -24,7 +25,7 @@ Object.assign($,{
     NSMakeRect:(...a)=>a
 });
 const ui={
-    displayDialog(message){assert.fail("Unexpected modal after save or during normal export: "+message);},
+    displayDialog(message,o){if(o.defaultButton==="Use Interval")return {textReturned:"1"};assert.fail("Unexpected modal after save or during normal export: "+message);},
     chooseFileName(o){assert.equal(o.defaultName,names[exportCount]);return "/Users/test/Desktop/"+names[exportCount++];},
     doShellScript(cmd){
         const args=Array.from(cmd.matchAll(/'([^']*)'/g),a=>a[1]);
@@ -33,6 +34,8 @@ const ui={
         if(args.includes("metadata")) return JSON.stringify(entries);
         if(args.includes("download")){
             assert(args.includes("--expected-name=A02.d"));assert.equal(args[args.indexOf("--index")+1],"1");
+            assert.equal(args[0],exportCount===3?exe:exe+"-csv");
+            if(!failed){failed=true;throw Error("USB disconnected");}
             files.set(args[args.indexOf("--output")+1],JSON.stringify({metadata:selected,samples}));
             return "";
         }
@@ -40,29 +43,49 @@ const ui={
             const req=JSON.parse(files.get(args[1]));
             traces.push(req.heading);
             let action,index=0;
-            if(req.heading==="Power-Z Meters") action=count===3?"Quit":"List Recordings";
+            if(req.heading==="Power-Z Meters") action=count===4?"Quit":"List Recordings";
             else{
                 assert.equal(req.heading,"Saved Recordings");
                 assert.equal(req.rows.length,2);assert(req.rows[1].includes("A02.d"));
-                if(count===1) assert.match(req.detail,/Saved 7,681 readings to A02-converted\.csv \(1 s per reading\)\./);
-                if(count===2) assert.match(req.detail,/Saved 7,681 readings to A02-raw\.json\./);
+                if(count===1) assert.match(req.detail,/Export failed for A02.d.*USB disconnected/);
+                if(count===2) assert.match(req.detail,/Saved 7,681 readings to A02-converted\.csv \(1 s per reading\)\./);
+                if(count===3) assert.match(req.detail,/Saved 7,681 readings to A02-raw\.json\./);
                 assert.equal(req.initial,count===0?0:1);
-                index=1;action=count++<2?"Export…":"Back to Devices";
+                index=1;action=count++<3?"Export…":"Back to Devices";
             }
             return JSON.stringify({action,index});
         }
         assert.fail("Unhandled shell: "+cmd);
     }
 };
+// Exercise both the native task bridge and the shell fallback.
+if (!process.env.SHELL_FALLBACK) {
+    let pumps=0;
+    $.NSRunLoop={currentRunLoop:{runUntilDate(){pumps++;}}};
+    $.NSDate={dateWithTimeIntervalSinceNow:v=>v};
+    $.NSPipe={get pipe(){return {fileHandleForReading:{}};}};
+    $.NSTask={alloc:{get init(){return {
+        get launch(){
+            const path=this.arguments.dataUsingEncoding().s[0];
+            this.standardOutput.fileHandleForReading.readDataToEndOfFile=wrap(ui.doShellScript("'"+this.launchPath+"' '"+path+"'"));
+            this.running=true;
+        },
+        get isRunning(){const was=this.running;this.running=false;return was;},
+        terminationStatus:0
+    };}}};
+    process.on("exit",()=>assert.equal(pumps,6));
+}
 const code=fs.readFileSync('Native.js','utf8');
 const scope=vm.createContext({ObjC:{import(){},unwrap:s=>s},Application:{currentApplication:()=>ui},$});
 vm.runInContext(code,scope);
 scope.run([exe]);
-assert.equal(exportCount,2);
-assert.deepEqual(traces,["Power-Z Meters","Saved Recordings","Saved Recordings","Saved Recordings","Power-Z Meters"]);
+assert.equal(exportCount,3);
+assert.deepEqual(traces,["Power-Z Meters","Saved Recordings","Saved Recordings","Saved Recordings","Saved Recordings","Power-Z Meters"]);
 const csv=files.get("/Users/test/Desktop/"+names[0]).trim().split("\r\n");
 assert.equal(csv.length,7682);
 assert.equal(csv.at(-1).split(",").at(-1),"7680000");
 assert.equal(csv.at(-1).split(",")[4],"21.333333");
-assert.equal(JSON.parse(files.get("/Users/test/Desktop/"+names[1])).samples.length,7681);
-console.log("Two consecutive exports return to the full recordings list without a completion modal; CSV/Raw JSON contents verified.");
+assert.equal(JSON.parse(files.get("/Users/test/Desktop/"+names[2])).samples.length,7681);
+console.log("Inline failure and retry verified. Two consecutive exports return to the full recordings list without a completion modal; CSV/Raw JSON contents verified.");
+assert.throws(()=>scope.makeCsv({metadata:selected,samples:samples.slice(1)},1000),/incomplete/);
+assert.throws(()=>scope.makeCsv({metadata:selected,samples:[samples[1],...samples.slice(1)]},1000),/out-of-order/);

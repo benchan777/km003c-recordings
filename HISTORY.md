@@ -73,3 +73,12 @@ After saving, the app returns to the recording list and shows the filename and r
 - Handoff source · original USB helper checkout unavailable
 - `KM003C-Offline-Recordings-Mac-v1.4.1.zip`
 - SHA-256 `566981f23bfdf2bbe4cda677a84e87daa6f88c3c555007a51cc253d0ce11bbd0`
+
+## Mac 1.4.2 · CSV export and error recovery
+
+Completed recordings can export to CSV even when the meter’s final charge or energy differs from the last reading. Errors appear in the recording list so you can retry without dismissing a dialog.
+
+- Build 9 · `mac-v1.4.2`
+- Recovered UI and decoder · original helper checkout unavailable
+- `KM003C-Offline-Recordings-Mac-v1.4.2.zip`
+- SHA-256 `df6d903c809801ed62ce982dbc541fc0fe41ccae2b5224b6113dbcfe1ea690b6`

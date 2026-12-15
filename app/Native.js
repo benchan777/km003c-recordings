@@ -85,6 +85,30 @@ function run(argv) {
     function ask(message, buttons, defaultButton) {
         return ui.displayDialog(message, {withTitle:title, buttons, defaultButton}).buttonReturned;
     }
+    // The native picker owns its own window and can stay open indefinitely.
+    // Service the script's run loop while waiting for its small JSON reply.
+    function runPicker(executable, path) {
+        let task, pipe;
+        try {
+            task=$.NSTask.alloc.init;
+            pipe=$.NSPipe.pipe;
+            task.launchPath=executable;
+            task.arguments=$([path]);
+            task.standardOutput=pipe;
+        } catch (_) { return shell([executable,path]); }
+        task.launch;
+        while (task.isRunning) {
+            try { $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05)); }
+            catch (_) { $.NSThread.sleepForTimeInterval(0.05); }
+        }
+        if (task.terminationStatus!==0) throw Error("Could not open the selection window.");
+        const reply=pipe.fileHandleForReading.readDataToEndOfFile;
+        return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(reply,$.NSUTF8StringEncoding));
+    }
+    function failure(label, error) {
+        const message=String(error.message || error).replace(/\s+/g," ").trim();
+        return label+" — "+(message.length>260 ? message.slice(0,257)+"…" : message);
+    }
     // Choices are data in a picker. Commands live on labeled buttons below it.
     function picker(heading, detail, label, items, initial, buttons, back) {
         const fallback = () => {
@@ -107,7 +131,7 @@ function run(argv) {
                      .writeToFileOptionsError(path,$.NSDataWritingWithoutOverwriting,null))
                     throw Error("Could not prepare the recording list.");
                 const executable=String(cli).replace(/\/[^/]+$/,"/recordings-ui");
-                const picked=JSON.parse(shell([executable,path]));
+                const picked=JSON.parse(runPicker(executable,path));
                 if (!buttons.includes(picked.action)||!Number.isInteger(picked.index)||
                     picked.index < -1 || picked.index >= Math.max(1,items.length))
                     throw Error("The recording window returned an invalid selection.");
@@ -155,8 +179,8 @@ function run(argv) {
             throw Error("The USB helper returned an invalid device list.");
         return entries;
     }
-    function route(device) {
-        const args = [cli, "--usb-bus=" + device.bus, "--usb-address=" + device.address];
+    function route(device, helper = cli) {
+        const args = [helper, "--usb-bus=" + device.bus, "--usb-address=" + device.address];
         if (device.serial) args.push("--usb-serial=" + device.serial);
         return args;
     }
@@ -301,6 +325,9 @@ function run(argv) {
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
+        // Only CSV derives its own totals and skips the final counter comparison.
+        const helper = format === "csv" ? cli + "-csv" : cli;
+        if (!fm.isExecutableFileAtPath(helper)) throw Error("The USB export helper is missing. Unzip a fresh copy.");
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
         const progress=progressWindow();
         try {
@@ -310,7 +337,7 @@ function run(argv) {
                 const label=retriedTimeout&&!refreshed?"Retrying USB download…":"Downloading "+current.sample_count+" readings over USB…";
                 progress.show(label,null);
                 try {
-                    downloadWithProgress(route(device).concat(["download","--index",slot,"--format","json","--output",path,
+                    downloadWithProgress(route(device, helper).concat(["download","--index",slot,"--format","json","--output",path,
                         "--expected-name="+current.filename,"--expected-samples="+current.sample_count,
                         "--expected-interval="+current.interval_ms]), temp, attempt, progress);
                     break;
@@ -373,7 +400,7 @@ function run(argv) {
     }
     try {
         if (!cli || !fm.isExecutableFileAtPath(cli)) throw Error("The app’s bundled USB helper is missing. Unzip a fresh copy.");
-        let selectedKey = null;
+        let selectedKey = null, deviceStatus = "";
         const key = d => d.serial ? "serial:" + d.serial + ":" + d.bus + ":" + d.address : d.bus + ":" + d.address;
 
         while (true) {
@@ -389,8 +416,9 @@ function run(argv) {
             const labels=connected.map((device,i)=>(i+1)+". POWER-Z KM003C"+
                 (device.serial ? "  ·  Serial "+device.serial : "  ·  USB address "+device.address));
             const preferred=connected.findIndex(d=>key(d)===selectedKey);
-            const picked=picker("Power-Z Meters","Choose a connected meter to see the recordings saved on it.",
+            const picked=picker("Power-Z Meters",deviceStatus || "Choose a connected meter to see the recordings saved on it.",
                 "Detected meter",labels,Math.max(0,preferred),["List Recordings","Refresh","Quit"],"Quit");
+            deviceStatus="";
             if (picked.action==="Quit") return;
             if (picked.action==="Refresh") continue;
             const device=connected[picked.index];
@@ -421,35 +449,42 @@ function run(argv) {
                     if (choice.action==="Browse Storage") {storage(entries,meterLabel);continue;}
                     const index=choice.index, item=entries[index];
                     if (!item) throw Error("The recording selection was not recognized.");
-                    const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
-                    const formatChoice=picker("Export " + item.filename,
-                        "Compatible CSV uses the reported interval and checks it against the stored counters. Choose a custom interval to override it.",
-                        "File format",formats,0,["Continue","Back"],"Back");
-                    if (formatChoice.action!=="Continue"||!formats[formatChoice.index]) continue;
-                    const action=[formats[formatChoice.index]];
-                    const format=action[0]===formats[2]?"json":"csv";
-                    let override=null;
-                    if (action[0]===formats[1]) {
-                        try {override=customInterval(item.interval_ms);}
-                        catch (error) {if (error.errorNumber===-128) continue; throw error;}
-                    }
-                    const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
-                    let destination;
-                    try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
-                    catch (error) { if (error.errorNumber === -128) continue; throw error; }
-                    const saved = read(device, item, index, format, destination, override);
-                    // Avoid a second modal dialog after closing the progress panel.
-                    // Return directly to the native recordings window with a status line.
-                    if (saved) {
-                        const basename=String(destination).split("/").pop() || name;
-                        const file=basename.length>56 ? basename.slice(0,40)+"…"+basename.slice(-13) : basename;
-                        exportStatus="Saved "+saved.count.toLocaleString("en-US")+" readings to "+file+
-                            (saved.ms===null?".":" ("+saved.ms/1000+" s per reading).");
+                    exportStatus="";
+                    try {
+                        const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
+                        const formatChoice=picker("Export " + item.filename,
+                            "Compatible CSV uses the reported interval and checks it against the stored counters. Choose a custom interval to override it.",
+                            "File format",formats,0,["Continue","Back"],"Back");
+                        if (formatChoice.action!=="Continue"||!formats[formatChoice.index]) continue;
+                        const action=[formats[formatChoice.index]];
+                        const format=action[0]===formats[2]?"json":"csv";
+                        let override=null;
+                        if (action[0]===formats[1]) {
+                            try {override=customInterval(item.interval_ms);}
+                            catch (error) {if (error.errorNumber===-128) continue; throw error;}
+                        }
+                        const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
+                        let destination;
+                        try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
+                        catch (error) { if (error.errorNumber === -128) continue; throw error; }
+                        const saved = read(device, item, index, format, destination, override);
+                        // Avoid a second modal dialog after closing the progress panel.
+                        // Return directly to the native recordings window with a status line.
+                        if (saved) {
+                            const basename=String(destination).split("/").pop() || name;
+                            const file=basename.length>56 ? basename.slice(0,40)+"…"+basename.slice(-13) : basename;
+                            exportStatus="Saved "+saved.count.toLocaleString("en-US")+" readings to "+file+
+                                (saved.ms===null?".":" ("+saved.ms/1000+" s per reading).");
+                        }
+                    } catch (error) {
+                        // Stay on the same row. Avoid a modal and a fresh USB scan.
+                        if (error.errorNumber !== -128)
+                            exportStatus=failure("Export failed for "+item.filename,error);
                     }
                 }
             } catch (error) {
                 if (error.errorNumber !== -128)
-                    ask(String(error.message || error) + "\n\nIf the USB connection failed, finish any active recording, close other meter apps, and reconnect the data cable before trying again.", ["OK"], "OK");
+                    deviceStatus=failure("Could not read meter",error);
             }
         }
     } catch (error) {

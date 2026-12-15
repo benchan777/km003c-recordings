@@ -54,3 +54,14 @@ the app asks before exporting the newer snapshot.
 Version 1.4.1 returns directly to Saved Recordings after an export.
 The window shows the saved filename and reading count inline instead of
 opening a separate confirmation dialog. No click is required.
+
+Version 1.4.2 uses a separate copy of the bundled USB helper for both CSV
+formats. This copy skips the final charge and energy comparison in the
+recording decoder. CSV uses only the readings received, so its calculated
+totals can differ from the meter summary. No rows are added to force a match.
+The recording name, interval, sample count and row order checks still apply.
+Raw JSON continues to use the original strict decoder.
+
+Export failures now appear in Saved Recordings. Retry with Export or choose
+Back to Devices to refresh the catalog. The app no longer dismisses the list
+and rescans USB after a failed export.
