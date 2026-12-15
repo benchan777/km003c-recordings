@@ -149,6 +149,34 @@ static int kmCompare(const void *a,const void *b) {
     double x=*(const double *)a,y=*(const double *)b;
     return (x>y)-(x<y);
 }
+// Only the two tails of the distribution are used to detect isolated
+// readings. Partition in place so zooming six traces need not sort all rows.
+static void kmPartition(double *v,int n,int k){
+    int a=0,b=n-1;
+    for(int pass=0;a<b;pass++){
+        if(b-a<32 || pass>=28){
+            qsort(v+a,b-a+1,sizeof(*v),kmCompare);return;
+        }
+        double x=v[a],y=v[(a+b)/2],z=v[b];
+        double pivot=fmax(fmin(x,y),fmin(fmax(x,y),z));
+        int i=a,j=b;
+        while(i<=j){
+            while(v[i]<pivot)++i;
+            while(v[j]>pivot)--j;
+            if(i<=j){double t=v[i];v[i++]=v[j];v[j--]=t;}
+        }
+        if(k<=j)b=j;
+        else if(k>=i)a=i;
+        else break;
+    }
+}
+static void kmSortTails(double *v,int n,int limit){
+    if(n<256){qsort(v,n,sizeof(*v),kmCompare);return;}
+    kmPartition(v,n,limit);
+    kmPartition(v+limit+1,n-limit-1,n-2*limit-2);
+    qsort(v,limit+1,sizeof(*v),kmCompare);
+    qsort(v+n-limit-1,limit+1,sizeof(*v),kmCompare);
+}
 static KMScale kmScale(const KMGraph *g,int column,int first,int last){
     int n=last-first+1,end=n-1,limit=n/50;
     double *v=malloc(n*sizeof(double));
@@ -159,8 +187,12 @@ static KMScale kmScale(const KMGraph *g,int column,int first,int last){
         }
         return (KMScale){lo,hi,0,0};
     }
-    for(int i=0;i<n;i++)v[i]=g->rows[first+i].value[column];
-    qsort(v,n,sizeof(*v),kmCompare);
+    int ordered=1;
+    for(int i=0;i<n;i++){
+        v[i]=g->rows[first+i].value[column];
+        if(i && v[i]<v[i-1])ordered=0;
+    }
+    if(!ordered)kmSortTails(v,n,limit);
     double core=v[end-limit]-v[limit];
     int a=0,b=end;
     if(core>0)for(int i=1;i<=limit;i++){

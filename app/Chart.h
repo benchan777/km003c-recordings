@@ -1,0 +1,110 @@
+#pragma once
+#include "GraphCore.h"
+
+// The CSV column index is also the bit index, independent of display order.
+enum { KM_ALL=63, KM_DEFAULT=(1<<0)|(1<<1)|(1<<2)|(1<<4) };
+static const int kmOrder[6]={0,1,2,4,5,3};
+static unsigned kmToggle(unsigned shown,unsigned bit) {
+    unsigned next=(shown^bit)&KM_ALL;
+    return next?next:shown;
+}
+typedef struct {
+    double low,high,step;
+    KMScale focus;
+} KMAxis;
+typedef struct {
+    int first,last,divisions,count,clipped;
+    int column[6];
+    double x,y,w,h,slot;
+    KMAxis axis[6];
+} KMChart;
+
+static double kmY(KMAxis a,double value) {
+    return kmClamp((a.high-value)/(a.high-a.low),0,1);
+}
+static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,int full,unsigned shown) {
+    KMScale focus=kmScale(g,col,first,last);
+    double lo=focus.low,hi=focus.high;
+    if(full && (focus.above || focus.below)) {
+        for(int i=first;i<=last;i++) {
+            lo=fmin(lo,g->rows[i].value[col]);
+            hi=fmax(hi,g->rows[i].value[col]);
+        }
+    }
+    double range=hi-lo;
+    if(range<=0 || range<fmax(1e-18,fabs(lo)*1e-13)){
+        double margin=fmax(.001,fabs(lo)*.05);
+        lo-=margin;hi+=margin;range=hi-lo;
+    }
+    // Different units get independent, evenly spaced ticks on the same grid.
+    // Extra headroom keeps power legible when it closely tracks current.
+    double lower=lo-range*.05,upper=hi+range*.05;
+    if(col==2 && (shown&2))upper+=range*.18;
+    if(col==1 && (shown&4))lower-=range*.10;
+    if(col==5 && (shown&16))upper+=range*.22;
+    if(lo>=0)lower=fmax(0,lower);
+    double unit=pow(10,floor(log10((upper-lower)/divisions)));
+    const double choices[]={1,1.2,1.5,2,2.5,3,4,5,6,7.5,8,10,12,15,20};
+    for(size_t i=0;i<sizeof(choices)/sizeof(*choices);i++) {
+        double step=unit*choices[i];
+        double base=floor(lower/step)*step;
+        if(base+step*divisions<upper)continue;
+        // Center any spare ticks, without needlessly going below zero.
+        double room=floor((base+step*divisions-upper)/step);
+        base-=ceil(room*.5)*step;
+        if(lo>=0)base=fmax(0,base);
+        return (KMAxis){base,base+step*divisions,step,focus};
+    }
+    return (KMAxis){lower,upper,(upper-lower)/divisions,focus};
+}
+
+static int kmOutside(KMAxis a,double value) {
+    return value<a.focus.low?-1:(value>a.focus.high?1:0);
+}
+static KMChart kmChart(const KMGraph *g,unsigned shown,int full,double width,double height) {
+    KMChart c={0};
+    if(!(shown&KM_ALL))shown=KM_DEFAULT;
+    for(int k=0;k<6;k++)if(shown&(1u<<kmOrder[k]))c.column[c.count++]=kmOrder[k];
+    c.slot=kmClamp(floor((width-354)/c.count),54,78);
+    c.x=24+((c.count+1)/2)*c.slot;
+    c.w=width-48-c.count*c.slot;
+    c.y=199;c.h=fmax(60,height-c.y-118);
+    c.divisions=(int)kmClamp(floor(c.h/37),5,14);
+    c.first=kmAt(g,0);c.last=kmAt(g,1);
+    int outliers=0;
+    for(int k=0;k<c.count;k++) {
+        int col=c.column[k];
+        c.axis[col]=kmAxis(g,col,c.first,c.last,c.divisions,full,shown);
+        KMScale focus=c.axis[col].focus;
+        outliers+=focus.below+focus.above;
+    }
+    // Count timestamps, so a simultaneous drop on V, A and W counts once.
+    if(outliers)for(int i=c.first;i<=c.last;i++)for(int k=0;k<c.count;k++){
+        int col=c.column[k];
+        if(kmOutside(c.axis[col],g->rows[i].value[col])){c.clipped++;break;}
+    }
+    return c;
+}
+
+// Preserve both extrema in chronological order even for dense recordings.
+typedef struct { int index[4],count; } KMBucket;
+static KMBucket kmBucket(const KMGraph *g,int col,int i,int last,double pixels) {
+    int end=i,lo=i,hi=i;
+    double bin=floor(kmFraction(g,i)*pixels);
+    while(end<last && floor(kmFraction(g,end+1)*pixels)==bin) {
+        ++end;
+        if(g->rows[end].value[col]<g->rows[lo].value[col])lo=end;
+        if(g->rows[end].value[col]>g->rows[hi].value[col])hi=end;
+    }
+    int ids[]={i,lo<hi?lo:hi,lo<hi?hi:lo,end};
+    KMBucket b={{i},1};
+    for(int k=1;k<4;k++)if(ids[k]>b.index[b.count-1])b.index[b.count++]=ids[k];
+    return b;
+}
+static void kmSelectRange(KMGraph *g,double left,double right) {
+    if(g->count==1)return;
+    double first=g->rows[0].ms;
+    left=kmClamp(left,0,1);right=kmClamp(right,0,1);
+    g->span=kmClamp(fabs(right-left)*kmFull(g),g->minSpan,kmFull(g));
+    kmMove(g,first+fmin(left,right)*kmFull(g));
+}

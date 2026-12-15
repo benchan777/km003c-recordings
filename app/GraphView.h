@@ -1,11 +1,11 @@
-#import "GraphCore.h"
+#import "Chart.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <dispatch/dispatch.h>
 
 static NSString *const kmNames[]={@"Voltage",@"Current",@"Power",@"Resistance",@"Energy",@"Capacity"};
 static NSString *const kmUnits[]={@"V",@"A",@"W",@"Ω",@"Wh",@"Ah"};
 static NSColor *amber(void){return rgb(0xffc56b);}
-static NSColor *pale(void){return rgb(0xbdd8d5);}
+static NSColor *pale(void){return rgb(0xb2c0d2);}
 static NSString *elapsedTime(int64_t ms) {
     long long s=ms/1000;
     NSString *base=s>=3600?[NSString stringWithFormat:@"%lld:%02lld:%02lld",s/3600,s/60%60,s%60]:
@@ -25,6 +25,28 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     p.lineWidth=width;[p moveToPoint:a];[p lineToPoint:b];[p stroke];
 }
 
+static NSColor *kmColor(int col) {
+    static const unsigned values[]={0x4be2a0,0xff6589,0x54b1ff,0x56dce8,0xffb34e,0xba99ff};
+    return rgb(values[col]);
+}
+static void kmOutline(NSRect b,CGFloat radius,NSColor *color,CGFloat width) {
+    NSBezierPath *p=[NSBezierPath bezierPathWithRoundedRect:b xRadius:radius yRadius:radius];
+    [color setStroke];p.lineWidth=width;[p stroke];
+}
+static CGFloat kmFit(NSString *str,CGFloat width,CGFloat size,CGFloat minimum) {
+    NSFont *font=[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightSemibold];
+    CGFloat length=[str sizeWithAttributes:@{NSFontAttributeName:font}].width;
+    return MAX(minimum,MIN(size,floor(size*width/MAX(length,1))));
+}
+static NSString *kmTick(double v,double step,CGFloat width) {
+    if(fabs(v)<step*.00001)v=0;
+    int decimals=0;
+    while(decimals<12 && (step<.999999 || fabs(round(step)-step)>1e-6)){decimals++;step*=10;}
+    NSString *s=[NSString stringWithFormat:@"%.*f",decimals,v];
+    if(s.length>(NSUInteger)(width/5.6))s=[NSString stringWithFormat:@"%.5g",v];
+    return s;
+}
+
 @interface KMValueButton:NSButton
 @property(nonatomic,copy) NSString *reading;
 @property(nonatomic) BOOL chosen;
@@ -33,83 +55,91 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
 - (BOOL)isFlipped{return YES;}
 - (void)drawRect:(NSRect)dirty {
     NSRect b=NSInsetRect(self.bounds,1,1);
-    fill(b,13,self.chosen?tone(0xd5f4e9,0x17413f):card());
-    if(self.chosen || self.isHighlighted){
-        NSBezierPath *p=[NSBezierPath bezierPathWithRoundedRect:b xRadius:13 yRadius:13];
-        [accent() setStroke];p.lineWidth=1.5;[p stroke];
+    int col=(int)self.tag;
+    NSColor *color=kmColor(col);
+    CGFloat w=NSWidth(self.bounds),pad=w<124?8:12;
+    fill(b,10,rgb(0x1b2431));
+    if(self.chosen || self.isHighlighted) {
+        fill(b,10,[color colorWithAlphaComponent:self.isHighlighted?.24:.115]);
+        kmOutline(b,10,[color colorWithAlphaComponent:.63],1.1);
     }
-    graphLabel(kmNames[self.tag],15,9,b.size.width-32,12,NSFontWeightMedium,self.chosen?accent():muted(),NSTextAlignmentLeft);
-    graphLabel(self.reading,15,27,b.size.width-26,17,NSFontWeightSemibold,ink(),NSTextAlignmentLeft);
-    if(self.chosen)fill(NSMakeRect(b.size.width-20,14,7,7),3.5,accent());
+    NSRect indicator=NSMakeRect(pad,12,12,12);
+    if(self.chosen){
+        fill(indicator,3,color);
+        graphLine(NSMakePoint(pad+2.5,18),NSMakePoint(pad+5,20.5),rgb(0x0f1923),1.7);
+        graphLine(NSMakePoint(pad+4.3,20.5),NSMakePoint(pad+9.5,15.4),rgb(0x0f1923),1.7);
+    }else kmOutline(indicator,3,[color colorWithAlphaComponent:.85],1.2);
+    graphLabel(kmNames[col],pad+18,9,w-2*pad-16,w<124?11:12,NSFontWeightSemibold,
+               self.chosen?color:pale(),NSTextAlignmentLeft);
+    CGFloat size=kmFit(self.reading,w-2*pad,MIN(23,w*.145),9);
+    graphLabel(self.reading,pad,41-.54*size,w-2*pad+1,size,NSFontWeightSemibold,
+               self.chosen?rgb(0xf7fbff):rgb(0xa3b0c0),NSTextAlignmentLeft);
 }
 @end
 
+typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRight } KMDrag;
 @interface KMGraphView:NSView {
     KMGraph _g;
-    int _metric;
+    unsigned _shown,_beforeSolo;
+    KMChart _c;
     KMValueButton *_cards[6];
-    NSButton *_previous,*_next,*_plus,*_minus,*_reset;
+    NSButton *_previous,*_next,*_plus,*_minus,*_reset,*_rangeButton;
     NSTrackingArea *_tracking;
-    double _panStart,_dragX;
-    NSBezierPath *_trace,*_area;
+    NSBezierPath *_trace[6],*_markers[6],*_overview[6];
     NSSize _cacheSize;
-    double _low,_high;
-    NSGradient *_wash;
-    NSButton *_rangeButton;
-    BOOL _fullRange;
-    KMScale _scale;
-    NSBezierPath *_markers;
+    BOOL _fullRange,_dirty,_hover;
+    KMDrag _drag;
+    CGFloat _dragX;
+    double _panStart,_left,_right;
 }
 - (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner;
 @end
 
 @implementation KMGraphView
 - (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner {
-    if((self=[super initWithFrame:NSMakeRect(0,0,900,630)])){
-        _g=graph;_metric=2;
+    if((self=[super initWithFrame:NSMakeRect(0,0,892,638)])){
+        _g=graph;
+        _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:@"KMGraphVisible"]&KM_ALL;
+        if(!_shown)_shown=KM_DEFAULT;
+        self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         NSButton *back=button(@"Back",owner,@selector(onClose:));
         back.keyEquivalent=@"\033";
-        place(self,back,20,12,84,35);
-        place(self,text(@"CSV GRAPH",11,NSFontWeightBold,accent()),118,7,-220,16);
-        NSTextField *file=text(title,20,NSFontWeightSemibold,ink());
-        file.toolTip=title;
-        place(self,file,117,23,-220,28);
-        place(self,button(@"Open CSV…",owner,@selector(openCSV:)),-20,12,130,35);
-        _minus=button(@"−",self,@selector(zoomOut:));
-        _plus=button(@"+",self,@selector(zoomIn:));
-        _reset=button(@"Reset",self,@selector(resetZoom:));
-        _minus.toolTip=@"Zoom out";_plus.toolTip=@"Zoom in";
-        _minus.accessibilityLabel=_minus.toolTip;_plus.accessibilityLabel=_plus.toolTip;
-        place(self,_minus,-176,79,46,33);place(self,_plus,-128,79,46,33);
-        place(self,_reset,-36,79,89,33);
+        place(self,back,15,9,83,35);
+        NSTextField *file=text(title,18,NSFontWeightSemibold,rgb(0xf5f8fd));
+        file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
+        place(self,file,112,14,-173,26);
+        place(self,button(@"Open CSV…",owner,@selector(openCSV:)),-15,9,131,35);
+
+        NSStackView *stack=[[NSStackView alloc] init];
+        stack.orientation=NSUserInterfaceLayoutOrientationHorizontal;
+        stack.distribution=NSStackViewDistributionFillEqually;
+        stack.alignment=NSLayoutAttributeCenterY;
+        stack.spacing=5;
+        place(self,stack,17,56,-17,65);
+        for(int k=0;k<6;k++){
+            int col=kmOrder[k];
+            KMValueButton *b=[[KMValueButton alloc] initWithFrame:NSMakeRect(0,0,125,65)];
+            b.title=@"";b.bordered=NO;b.tag=col;b.target=self;b.action=@selector(metric:);
+            b.translatesAutoresizingMaskIntoConstraints=NO;
+            [b setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
+            [stack addArrangedSubview:b];_cards[col]=b;
+            [b.heightAnchor constraintEqualToConstant:65].active=YES;
+        }
         _previous=button(@"‹",self,@selector(previous:));
         _next=button(@"›",self,@selector(next:));
         _previous.toolTip=@"Previous sample (←)";_next.toolTip=@"Next sample (→)";
         _previous.accessibilityLabel=_previous.toolTip;_next.accessibilityLabel=_next.toolTip;
-        place(self,_previous,35,-204,45,32);place(self,_next,-35,-204,45,32);
+        place(self,_previous,14,128,40,32);place(self,_next,55,128,40,32);
         _rangeButton=button(@"Full Range",self,@selector(toggleRange:));
-        place(self,_rangeButton,-228,79,125,33);
-        int order[]={2,1,0,4,5,3};
-        for(int row=0;row<2;row++){
-            NSStackView *stack=[[NSStackView alloc] initWithFrame:NSZeroRect];
-            stack.orientation=NSUserInterfaceLayoutOrientationHorizontal;
-            stack.distribution=NSStackViewDistributionFillEqually;
-            stack.alignment=NSLayoutAttributeCenterY;
-            stack.spacing=9;
-            place(self,stack,20,row?-39:-110,-20,62);
-            for(int j=0;j<3;j++){
-                int col=order[row*3+j];
-                KMValueButton *b=[[KMValueButton alloc] initWithFrame:NSMakeRect(0,0,190,62)];
-                b.title=@"";b.bordered=NO;b.tag=col;
-                b.target=self;b.action=@selector(metric:);
-                b.translatesAutoresizingMaskIntoConstraints=NO;
-                [b setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
-                [stack addArrangedSubview:b];_cards[col]=b;
-                [b.heightAnchor constraintEqualToConstant:62].active=YES;
-            }
-        }
-        _wash=[[NSGradient alloc] initWithStartingColor:[mint() colorWithAlphaComponent:.23]
-                                            endingColor:[mint() colorWithAlphaComponent:.01]];
+        _rangeButton.toolTip=@"Show every value, including the marked readings";
+        place(self,_rangeButton,-195,128,117,32);
+        _minus=button(@"−",self,@selector(zoomOut:));_plus=button(@"+",self,@selector(zoomIn:));
+        _minus.toolTip=@"Zoom out";_plus.toolTip=@"Zoom in";
+        _minus.accessibilityLabel=_minus.toolTip;_plus.accessibilityLabel=_plus.toolTip;
+        _reset=button(@"Reset",self,@selector(resetZoom:));
+        _reset.toolTip=@"Show the entire timeline (0)";
+        place(self,_minus,-150,128,41,32);place(self,_plus,-108,128,41,32);
+        place(self,_reset,-14,128,92,32);
         [self refresh:YES];
     }
     return self;
@@ -117,39 +147,57 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
 - (void)dealloc {kmFree(&_g);}
 - (BOOL)isFlipped{return YES;}
 - (BOOL)acceptsFirstResponder{return YES;}
-- (NSRect)plot {
-    return NSMakeRect(98,140,MAX(1,NSWidth(self.bounds)-146),MAX(1,NSHeight(self.bounds)-420));
+- (BOOL)isOpaque{return YES;}
+- (NSRect)plot {return NSMakeRect(_c.x,_c.y,_c.w,_c.h);}
+- (NSRect)strip {return NSMakeRect(24,NSHeight(self.bounds)-80,NSWidth(self.bounds)-48,42);}
+- (NSRect)viewport {
+    NSRect s=self.strip;
+    double a=(_g.start-_g.rows[0].ms)/kmFull(&_g);
+    return NSMakeRect(s.origin.x+s.size.width*a,s.origin.y,s.size.width*_g.span/kmFull(&_g),s.size.height);
 }
 - (void)refresh:(BOOL)redraw {
-    if(redraw){
-        _trace=nil;_area=nil;
-        _scale=kmScale(&_g,_metric,kmAt(&_g,0),kmAt(&_g,1));
-        _rangeButton.hidden=!(_scale.below+_scale.above);
-        _rangeButton.title=_fullRange?@"Focus Scale":@"Full Range";
-    }
+    if(redraw)_dirty=YES;
     _previous.enabled=_g.selected>0;
     _next.enabled=_g.selected+1<_g.count;
     _plus.enabled=_g.span>_g.minSpan;
     _reset.enabled=_minus.enabled=_g.span<kmFull(&_g);
-    for(int i=0;i<6;i++){
+    for(int k=0;k<6;k++){
+        int i=kmOrder[k];
         KMValueButton *card=_cards[i];
-        card.chosen=i==_metric;
+        card.chosen=(_shown&(1u<<i))!=0;
         card.reading=[NSString stringWithFormat:@"%s %@",_g.rows[_g.selected].raw[i],kmUnits[i]];
-        card.accessibilityLabel=[NSString stringWithFormat:@"%@, %@",kmNames[i],card.reading];
-        card.toolTip=[@"Plot " stringByAppendingString:kmNames[i]];
+        card.accessibilityLabel=[NSString stringWithFormat:@"%@, %@, %@",kmNames[i],card.reading,card.chosen?@"plotted":@"hidden"];
+        card.toolTip=[NSString stringWithFormat:@"%@  ·  %@\nClick to toggle (%d). Option-click to isolate or restore.",kmNames[i],card.reading,k+1];
         card.needsDisplay=YES;
     }
     self.needsDisplay=YES;
 }
 - (void)toggleRange:(id)sender {
-    _fullRange=!_fullRange;[self refresh:YES];[self.window makeFirstResponder:self];
+    _fullRange=!_fullRange;
+    _rangeButton.title=_fullRange?@"Focus Scale":@"Full Range";
+    _rangeButton.toolTip=_fullRange?@"Focus each scale on its main range":@"Show every value, including the marked readings";
+    [self refresh:YES];[self.window makeFirstResponder:self];
 }
-- (void)metric:(NSButton *)b { _fullRange=NO;_metric=(int)b.tag;[self refresh:YES];[self.window makeFirstResponder:self]; }
-- (void)previous:(id)sender { kmStep(&_g,-1);[self refresh:NO]; }
-- (void)next:(id)sender { kmStep(&_g,1);[self refresh:NO]; }
-- (void)zoomIn:(id)sender { kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES]; }
-- (void)zoomOut:(id)sender { kmZoom(&_g,.5,kmFraction(&_g,_g.selected));[self refresh:YES]; }
-- (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];}
+- (void)metric:(NSButton *)b {
+    unsigned bit=1u<<b.tag;
+    if(NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption){
+        if(_shown==bit){_shown=_beforeSolo?:KM_ALL;_beforeSolo=0;}
+        else {if(!_beforeSolo)_beforeSolo=_shown;_shown=bit;}
+    }else{
+        _shown=kmToggle(_shown,bit);_beforeSolo=0;
+    }
+    if(!_beforeSolo)[NSUserDefaults.standardUserDefaults setInteger:_shown forKey:@"KMGraphVisible"];
+    [self refresh:YES];[self.window makeFirstResponder:self];
+}
+- (void)step:(int)d {
+    double start=_g.start;kmStep(&_g,d);
+    [self refresh:start!=_g.start];[self.window makeFirstResponder:self];
+}
+- (void)previous:(id)sender {[self step:-1];}
+- (void)next:(id)sender {[self step:1];}
+- (void)zoomIn:(id)sender {kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
+- (void)zoomOut:(id)sender {kmZoom(&_g,.5,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
+- (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)keyDown:(NSEvent *)e {
     NSString *key=e.charactersIgnoringModifiers;
     if(e.keyCode==123)[self previous:nil];
@@ -157,42 +205,90 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     else if([key isEqual:@"+"]||[key isEqual:@"="])[self zoomIn:nil];
     else if([key isEqual:@"-"])[self zoomOut:nil];
     else if([key isEqual:@"0"])[self resetZoom:nil];
+    else if(key.integerValue>=1 && key.integerValue<=6)[self metric:_cards[kmOrder[key.integerValue-1]]];
     else [super keyDown:e];
 }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if(_tracking)[self removeTrackingArea:_tracking];
     _tracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingMouseMoved|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
         owner:self userInfo:nil];
     [self addTrackingArea:_tracking];
 }
 - (void)resetCursorRects {
     [super resetCursorRects];
     [self addCursorRect:self.plot cursor:NSCursor.crosshairCursor];
+    [self addCursorRect:self.strip cursor:NSCursor.crosshairCursor];
+    NSRect v=self.viewport;
+    if(_g.span<kmFull(&_g)){
+        [self addCursorRect:v cursor:NSCursor.openHandCursor];
+        if(v.size.width>20)for(int j=0;j<2;j++){
+            CGFloat x=j?NSMaxX(v):NSMinX(v);
+            [self addCursorRect:NSMakeRect(x-5,v.origin.y,10,v.size.height) cursor:NSCursor.resizeLeftRightCursor];
+        }
+    }
 }
 - (NSPoint)location:(NSEvent *)event{return [self convertPoint:event.locationInWindow fromView:nil];}
 - (double)fraction:(NSEvent *)event {
     NSRect r=self.plot;
-    return kmClamp(([self location:event].x-r.origin.x)/r.size.width,0,1);
+    return kmClamp(([self location:event].x-r.origin.x)/MAX(r.size.width,1),0,1);
 }
+- (void)mouseExited:(NSEvent *)e { _hover=NO;self.needsDisplay=YES; }
 - (void)mouseMoved:(NSEvent *)e {
-    if(!NSPointInRect([self location:e],self.plot))return;
+    if(!NSPointInRect([self location:e],NSInsetRect(self.plot,-2,-2))){
+        if(_hover)[self mouseExited:e];
+        return;
+    }
     int i=kmAt(&_g,[self fraction:e]);
-    if(i!=_g.selected){_g.selected=i;[self refresh:NO];}
+    if(!_hover || i!=_g.selected){_hover=YES;_g.selected=i;[self refresh:NO];}
 }
 - (void)mouseDown:(NSEvent *)e {
-    [self.window makeFirstResponder:self];
-    _dragX=NAN;
-    if(!NSPointInRect([self location:e],self.plot))return;
+    [self.window makeFirstResponder:self];_drag=KMDragNone;
+    NSPoint pt=[self location:e];
+    if(NSPointInRect(pt,self.strip) && _g.count>1) {
+        _hover=NO;
+        if(e.clickCount==2){[self resetZoom:nil];return;}
+        NSRect v=self.viewport;
+        _dragX=pt.x;_panStart=_g.start;
+        _left=(_g.start-_g.rows[0].ms)/kmFull(&_g);_right=_left+_g.span/kmFull(&_g);
+        if(_g.span<kmFull(&_g) && v.size.width>20 && fabs(pt.x-NSMinX(v))<=5)_drag=KMDragLeft;
+        else if(_g.span<kmFull(&_g) && v.size.width>20 && fabs(pt.x-NSMaxX(v))<=5)_drag=KMDragRight;
+        else if(_g.span<kmFull(&_g) && NSPointInRect(pt,NSInsetRect(v,-2,0)))_drag=KMDragMove;
+        else _drag=KMDragSelect;
+        return;
+    }
+    if(!NSPointInRect(pt,self.plot))return;
     [self mouseMoved:e];
     if(e.clickCount==2){[self zoomIn:nil];return;}
-    _dragX=[self location:e].x;_panStart=_g.start;
+    _drag=KMDragPlot;_dragX=pt.x;_panStart=_g.start;
 }
 - (void)mouseDragged:(NSEvent *)e {
-    if(!isfinite(_dragX))return;
-    kmMove(&_g,_panStart+(_dragX-[self location:e].x)*_g.span/self.plot.size.width);
-    _g.selected=kmAt(&_g,[self fraction:e]);[self refresh:YES];
+    if(_drag==KMDragNone)return;
+    CGFloat x=[self location:e].x;
+    NSRect s=self.strip;
+    double t=kmClamp((x-s.origin.x)/s.size.width,0,1);
+    if(_drag==KMDragPlot){
+        kmMove(&_g,_panStart+(_dragX-x)*_g.span/self.plot.size.width);
+        _g.selected=kmAt(&_g,[self fraction:e]);
+    }else if(_drag==KMDragMove)kmMove(&_g,_panStart+(x-_dragX)*kmFull(&_g)/s.size.width);
+    else if(_drag==KMDragLeft)kmSelectRange(&_g,MIN(t,_right-_g.minSpan/kmFull(&_g)),_right);
+    else if(_drag==KMDragRight)kmSelectRange(&_g,_left,MAX(t,_left+_g.minSpan/kmFull(&_g)));
+    else {
+        if(fabs(x-_dragX)<3)return;
+        kmSelectRange(&_g,(_dragX-s.origin.x)/s.size.width,t);
+    }
+    [self refresh:YES];
+}
+- (void)mouseUp:(NSEvent *)e {
+    if(_drag==KMDragSelect && fabs([self location:e].x-_dragX)<3){
+        double t=(_dragX-self.strip.origin.x)/self.strip.size.width;
+        double ms=_g.rows[0].ms+t*kmFull(&_g);
+        kmMove(&_g,ms-_g.span*.5);_g.selected=kmAt(&_g,(ms-_g.start)/_g.span);
+        [self refresh:YES];
+    }
+    _drag=KMDragNone;
+    self.needsDisplay=YES;
 }
 - (void)scrollWheel:(NSEvent *)e {
     if(!NSPointInRect([self location:e],self.plot))return;
@@ -205,119 +301,195 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     _g.selected=kmAt(&_g,[self fraction:e]);[self refresh:YES];
 }
 - (void)magnifyWithEvent:(NSEvent *)e {
+    if(!NSPointInRect([self location:e],self.plot))return;
     kmZoom(&_g,exp(e.magnification),[self fraction:e]);
     _g.selected=kmAt(&_g,[self fraction:e]);[self refresh:YES];
 }
-- (NSPoint)point:(int)i rect:(NSRect)r {
-    double y=(_high-_g.rows[i].value[_metric])/(_high-_low);
-    return NSMakePoint(r.origin.x+kmFraction(&_g,i)*r.size.width,r.origin.y+kmClamp(y,0,1)*r.size.height);
+- (NSPoint)point:(int)i column:(int)col {
+    KMAxis a=_c.axis[col];double value=_g.rows[i].value[col];
+    double y=kmY(a,value);
+    if(!_fullRange && kmOutside(a,value))y=value<a.focus.low?1:0;
+    return NSMakePoint(_c.x+kmFraction(&_g,i)*_c.w,_c.y+y*_c.h);
 }
-// Rebuild only on a zoom, resize or metric change. Preserve min and max
-// samples per screen column so that very short peaks remain visible.
-- (void)buildTrace:(NSRect)r {
-    _cacheSize=self.bounds.size;
-    int first=kmAt(&_g,0),last=kmAt(&_g,1);
-    _low=_high=_g.rows[first].value[_metric];
-    for(int i=first+1;i<=last;i++){
-        double v=_g.rows[i].value[_metric];
-        _low=fmin(v,_low);_high=fmax(v,_high);
+- (void)buildTrace:(int)col {
+    NSBezierPath *line=[NSBezierPath bezierPath];
+    line.lineJoinStyle=NSLineJoinStyleRound;line.lineCapStyle=NSLineCapStyleRound;
+    line.lineWidth=_c.count==1?1.8:1.35;
+    NSBezierPath *markers=[NSBezierPath bezierPath];
+    CGFloat lastX=-100;int lastSide=0;
+    for(int start=_c.first;start<=_c.last;){
+        KMBucket b=kmBucket(&_g,col,start,_c.last,_c.w*2);
+        for(int j=0;j<b.count;j++){
+            int i=b.index[j];NSPoint p=[self point:i column:col];
+            if(i==_c.first)[line moveToPoint:p];else [line lineToPoint:p];
+            if(_fullRange)continue;
+            int side=kmOutside(_c.axis[col],_g.rows[i].value[col]);
+            if(!side || (lastSide==side && p.x-lastX<8))continue;
+            [markers moveToPoint:NSMakePoint(p.x-4,p.y-side*2)];
+            [markers lineToPoint:NSMakePoint(p.x+4,p.y-side*2)];
+            [markers lineToPoint:NSMakePoint(p.x,p.y-side*9)];
+            [markers closePath];lastX=p.x;lastSide=side;
+        }
+        start=b.index[b.count-1]+1;
     }
-    if(!_fullRange){_low=_scale.low;_high=_scale.high;}
-    double pad=_high==_low?fmax(.001,fabs(_high)*.05):(_high-_low)*.075;
-    _low-=pad;_high+=pad;
-    _markers=[NSBezierPath bezierPath];
-    if(!_fullRange && (_scale.below+_scale.above)){
-        double previousX=-100;
-        int previousSide=0;
-        for(int i=first;i<=last;i++){
-            double v=_g.rows[i].value[_metric];
-            if(v>=_low && v<=_high)continue;
-            NSPoint pt=[self point:i rect:r];
-            int sign=v<_low?1:-1;
-            if(sign==previousSide && pt.x-previousX<8)continue;
-            [_markers moveToPoint:NSMakePoint(pt.x-4,pt.y+sign*3)];
-            [_markers lineToPoint:NSMakePoint(pt.x+4,pt.y+sign*3)];
-            [_markers lineToPoint:NSMakePoint(pt.x,pt.y+sign*11)];
-            [_markers closePath];
-            previousX=pt.x;previousSide=sign;
+    _trace[col]=line;_markers[col]=markers;
+    if(_overview[col])return;
+    // The navigator keeps its full-recording scale and paths while zooming.
+    KMGraph all=_g;kmReset(&all);
+    KMAxis a=kmAxis(&all,col,0,all.count-1,8,1,KM_ALL);
+    NSRect s=NSInsetRect(self.strip,0,3);
+    NSBezierPath *small=[NSBezierPath bezierPath];small.lineWidth=1;
+    small.lineJoinStyle=NSLineJoinStyleRound;
+    for(int start=0;start<all.count;){
+        KMBucket b=kmBucket(&all,col,start,all.count-1,s.size.width);
+        for(int j=0;j<b.count;j++){
+            int i=b.index[j];
+            NSPoint p=NSMakePoint(s.origin.x+kmFraction(&all,i)*s.size.width,
+                                  s.origin.y+kmY(a,all.rows[i].value[col])*s.size.height);
+            if(!i)[small moveToPoint:p];else [small lineToPoint:p];
+        }
+        start=b.index[b.count-1]+1;
+    }
+    _overview[col]=small;
+}
+- (void)prepareChart {
+    if(!NSEqualSizes(_cacheSize,self.bounds.size)){
+        _cacheSize=self.bounds.size;_dirty=YES;
+        for(int i=0;i<6;i++)_overview[i]=nil;
+    }
+    if(!_dirty)return;
+    _dirty=NO;
+    _c=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
+    for(int k=0;k<_c.count;k++)[self buildTrace:_c.column[k]];
+    BOOL hideRange=!_fullRange && !_c.clipped;
+    if(hideRange!=_rangeButton.hidden)_rangeButton.hidden=hideRange;
+    [self.window invalidateCursorRectsForView:self];
+}
+- (void)drawAxes {
+    NSRect r=self.plot;
+    fill(r,0,rgb(0x192330));
+    NSBezierPath *grid=[NSBezierPath bezierPath];
+    CGFloat dash[]={3,3};[grid setLineDash:dash count:2 phase:0];grid.lineWidth=.7;
+    int rows=_c.divisions;
+    for(int j=1;j<rows;j++){
+        CGFloat y=_c.y+_c.h*j/rows;
+        [grid moveToPoint:NSMakePoint(_c.x,y)];[grid lineToPoint:NSMakePoint(NSMaxX(r),y)];
+    }
+    int intervals=(int)kmClamp(floor(_c.w/105),2,10);
+    if(_g.span<intervals)intervals=(int)_g.span;
+    if(_g.count==1)intervals=0;
+    for(int j=0;j<=intervals;j++){
+        double f=intervals?(double)j/intervals:.5;
+        CGFloat x=_c.x+_c.w*f;
+        if(j>0 && j<intervals){
+            [grid moveToPoint:NSMakePoint(x,_c.y)];[grid lineToPoint:NSMakePoint(x,NSMaxY(r))];
+        }
+        int64_t ms=intervals?llround(_g.start+f*_g.span):_g.rows[0].ms;
+        CGFloat width=intervals?_c.w/intervals:130;
+        CGFloat center=x;
+        if(f==0)center+=MAX(0,width/2-x+10);
+        if(f==1)center-=MAX(0,width/2-(NSWidth(self.bounds)-x)+10);
+        NSString *t=elapsedTime(ms);
+        graphLabel(t,center-width/2,NSMaxY(r)+12,width,kmFit(t,width,11,9),NSFontWeightRegular,pale(),NSTextAlignmentCenter);
+    }
+    [rgb(0x415063) setStroke];[grid stroke];kmOutline(r,0,rgb(0x435264),1);
+    int left=(_c.count+1)/2;
+    for(int k=0;k<_c.count;k++) {
+        int col=_c.column[k];KMAxis a=_c.axis[col];NSColor *color=kmColor(col);
+        BOOL before=k<left;
+        CGFloat x=before?_c.x-(left-k)*_c.slot-4:NSMaxX(r)+(k-left)*_c.slot+10;
+        CGFloat width=_c.slot-6;
+        NSTextAlignment align=before?NSTextAlignmentRight:NSTextAlignmentLeft;
+        graphLabel(kmUnits[col],x,_c.y-26,width,12,NSFontWeightBold,color,align);
+        for(int j=0;j<=rows;j++){
+            NSString *label=kmTick(a.low+(rows-j)*a.step,a.step,width);
+            CGFloat y=_c.y+_c.h*j/rows;
+            CGFloat size=kmFit(label,width,11,8);
+            graphLabel(label,x,y-.64*size,width,size,NSFontWeightMedium,color,align);
         }
     }
-    _trace=[NSBezierPath bezierPath];
-    _trace.lineJoinStyle=NSLineJoinStyleRound;_trace.lineWidth=1.8;
-    [_trace moveToPoint:[self point:first rect:r]];
-    for(int i=first;i<=last;){
-        int end=i,lo=i,hi=i;
-        double x=floor(kmFraction(&_g,i)*r.size.width*2);
-        while(end<last && floor(kmFraction(&_g,end+1)*r.size.width*2)==x){
-            end++;
-            if(_g.rows[end].value[_metric]<_g.rows[lo].value[_metric])lo=end;
-            if(_g.rows[end].value[_metric]>_g.rows[hi].value[_metric])hi=end;
-        }
-        [_trace lineToPoint:[self point:i rect:r]];
-        if(end>i){
-            [_trace lineToPoint:[self point:MIN(lo,hi) rect:r]];
-            [_trace lineToPoint:[self point:MAX(lo,hi) rect:r]];
-            [_trace lineToPoint:[self point:end rect:r]];
-        }
-        i=end+1;
+}
+- (void)drawOverview {
+    NSRect s=self.strip,v=self.viewport;
+    fill(s,5,rgb(0x1c2836));
+    for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];
+        [[kmColor(col) colorWithAlphaComponent:.75] setStroke];[_overview[col] stroke];
     }
-    _area=[_trace copy];
-    [_area lineToPoint:NSMakePoint([self point:last rect:r].x,NSMaxY(r))];
-    [_area lineToPoint:NSMakePoint([self point:first rect:r].x,NSMaxY(r))];
-    [_area closePath];
+    NSColor *shade=[rgb(0x070e16) colorWithAlphaComponent:.72];
+    if(_g.span<kmFull(&_g)){
+        fill(NSMakeRect(s.origin.x,s.origin.y,MAX(0,NSMinX(v)-NSMinX(s)),s.size.height),0,shade);
+        fill(NSMakeRect(NSMaxX(v),s.origin.y,MAX(0,NSMaxX(s)-NSMaxX(v)),s.size.height),0,shade);
+    }
+    CGFloat x=NSMinX(s)+s.size.width*(_g.count==1?.5:(_g.rows[_g.selected].ms-_g.rows[0].ms)/kmFull(&_g));
+    graphLine(NSMakePoint(x,NSMinY(s)),NSMakePoint(x,NSMaxY(s)),rgb(0xf1f6fe),1);
+    kmOutline(s,4,rgb(0x49586b),1);
+    if(_g.span<kmFull(&_g)){
+        fill(v,2,[rgb(0x96c8ff) colorWithAlphaComponent:.08]);
+        kmOutline(v,MIN(3,v.size.width*.5),rgb(0xa2d2ff),1.5);
+        for(int side=0;side<2;side++) {
+            CGFloat edge=side?NSMaxX(v):NSMinX(v);
+            fill(NSMakeRect(edge-2,NSMidY(v)-8,4,16),2,rgb(0xd3eaff));
+        }
+    }
+}
+- (void)drawCursor {
+    CGFloat x=_c.x+kmFraction(&_g,_g.selected)*_c.w;
+    graphLine(NSMakePoint(x,_c.y),NSMakePoint(x,_c.y+_c.h),[rgb(0xf6faff) colorWithAlphaComponent:.75],1.1);
+    for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];NSPoint p=[self point:_g.selected column:col];
+        fill(NSMakeRect(p.x-5,p.y-5,10,10),5,rgb(0x111922));
+        fill(NSMakeRect(p.x-3.5,p.y-3.5,7,7),3.5,kmColor(col));
+    }
+    if(!_hover || _drag==KMDragPlot)return;
+    // Anchor the inspector to the side with more space. Its values are
+    // original CSV strings from a single row, including out-of-range values.
+    CGFloat width=MIN(224,floor(_c.w*.5)-16);
+    CGFloat height=40+21*_c.count;
+    CGFloat left=x>NSMidX(self.plot)?x-width-12:x+12;
+    CGFloat top=_c.y+10;
+    NSRect box=NSMakeRect(left,top,width,height);
+    fill(box,9,[rgb(0x080e16) colorWithAlphaComponent:.95]);kmOutline(box,9,rgb(0x475363),1);
+    KMRow row=_g.rows[_g.selected];
+    NSString *time=[NSString stringWithFormat:@"%@    %lld ms",elapsedTime(row.ms),(long long)row.ms];
+    graphLabel(time,left+11,top+8,width-22,kmFit(time,width-22,12,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
+    graphLine(NSMakePoint(left+10,top+28),NSMakePoint(left+width-10,top+28),rgb(0x303c4c),1);
+    for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];CGFloat y=top+33+21*k;
+        NSColor *color=kmColor(col);
+        int side=_fullRange?0:kmOutside(_c.axis[col],row.value[col]);
+        NSString *name=width<179?kmUnits[col]:kmNames[col];
+        NSString *val=[NSString stringWithFormat:@"%s %@%@",row.raw[col],kmUnits[col],side?(side>0?@" ↑":@" ↓"):@""];
+        CGFloat label=width<179?23:65;
+        graphLabel(name,left+10,y,label,11,NSFontWeightMedium,color,NSTextAlignmentLeft);
+        CGFloat space=width-label-22;
+        graphLabel(val,left+label+11,y,space,kmFit(val,space,12,9),NSFontWeightSemibold,color,NSTextAlignmentRight);
+    }
 }
 - (void)drawRect:(NSRect)dirty {
-    CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
-    NSRect r=self.plot;
-    if(!_trace || !NSEqualSizes(_cacheSize,self.bounds.size))[self buildTrace:r];
-    fill(NSMakeRect(20,65,w-40,h-255),19,rgb(0x103336));
-    KMRow cursor=_g.rows[_g.selected];
-    NSString *title=kmNames[_metric];
-    if(!_fullRange && (_scale.below+_scale.above)){
-        NSString *which=(_scale.above&&_scale.below)?@"off":(_scale.below?@"below":@"above");
-        title=[title stringByAppendingFormat:@"    ·    %d %@ scale",_scale.below+_scale.above,which];
+    [self prepareChart];
+    CGFloat w=NSWidth(self.bounds),h=NSHeight(self.bounds);
+    fill(self.bounds,0,rgb(0x111924));
+    fill(NSMakeRect(14,166,w-28,h-194),12,rgb(0x151f2c));
+    KMRow row=_g.rows[_g.selected];
+    NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",elapsedTime(row.ms),_g.selected+1,_g.count];
+    CGFloat limit=_rangeButton.hidden?w-202:w-319;
+    if(!_fullRange && _c.clipped) {
+        NSString *note=[NSString stringWithFormat:@"%d off scale",_c.clipped];
+        graphLabel(note,limit-100,137,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
+        limit-=106;
     }
-    graphLabel(title,41,78,w-407,13,NSFontWeightMedium,(!_fullRange && (_scale.below+_scale.above))?amber():pale(),NSTextAlignmentLeft);
-    graphLabel(_cards[_metric].reading,40,96,w-300,22,NSFontWeightSemibold,mint(),NSTextAlignmentLeft);
-    double range=_high-_low;
-    double decade=pow(10,floor(log10(range/4)));
-    double steps[]={1,1.5,2,2.5,3,4,5,6,8,10};
-    double tick=decade;
-    for(int j=1;j<10;j++){
-        double candidate=steps[j]*decade;
-        if(fabs(range/candidate-4)<fabs(range/tick-4))tick=candidate;
+    CGFloat space=limit-108;
+    graphLabel(readout,105,136,space,kmFit(readout,space,13,10),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+    [self drawAxes];
+    for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];[kmColor(col) setStroke];[_trace[col] stroke];
     }
-    NSColor *grid=[pale() colorWithAlphaComponent:.18];
-    for(int i=0;i<7;i++){
-        double v=(ceil(_low/tick)+i)*tick;
-        if(v>_high)break;
-        CGFloat y=r.origin.y+(_high-v)/range*r.size.height;
-        graphLine(NSMakePoint(NSMinX(r),y),NSMakePoint(NSMaxX(r),y),grid,1);
-        graphLabel([NSString stringWithFormat:@"%.9g",v==0?0:v],25,y-7,64,11,NSFontWeightRegular,pale(),NSTextAlignmentRight);
-    }
-    int intervals=_g.span<2?1:(r.size.width>=660 && _g.span>=4?4:2);
-    if(_g.count==1)intervals=0;
-    for(int i=0;i<=intervals;i++){
-        double f=intervals?(double)i/intervals:.5;
-        CGFloat x=NSMinX(r)+f*r.size.width;
-        graphLine(NSMakePoint(x,NSMinY(r)),NSMakePoint(x,NSMaxY(r)),grid,1);
-        int64_t t=intervals?llround(_g.start+_g.span*f):cursor.ms;
-        graphLabel(elapsedTime(t),f==0?x:(f==1?x-130:x-65),NSMaxY(r)+9,130,11,NSFontWeightRegular,pale(),
-                   f==0?NSTextAlignmentLeft:(f==1?NSTextAlignmentRight:NSTextAlignmentCenter));
-    }
-    if(_area.bounds.size.width>0)[_wash drawInBezierPath:_area angle:90];
-    [mint() setStroke];[_trace stroke];
-    [amber() setFill];[_markers fill];
-    NSPoint dot=[self point:_g.selected rect:r];
-    graphLine(NSMakePoint(dot.x,NSMinY(r)-5),NSMakePoint(dot.x,NSMaxY(r)),amber(),1.4);
-    fill(NSMakeRect(dot.x-11,dot.y-11,22,22),11,[amber() colorWithAlphaComponent:.23]);
-    fill(NSMakeRect(dot.x-7,dot.y-7,14,14),7,rgb(0x103336));
-    fill(NSMakeRect(dot.x-5,dot.y-5,10,10),5,amber());
-    graphLabel([NSString stringWithFormat:@"%@    ·    %lld ms",elapsedTime(cursor.ms),(long long)cursor.ms],
-        86,h-239,w-172,16,NSFontWeightSemibold,amber(),NSTextAlignmentCenter);
-    graphLabel([NSString stringWithFormat:@"Sample %d of %d",_g.selected+1,_g.count],
-        86,h-217,w-172,12,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
-    graphLabel(@"Hover to inspect   ·   Scroll or pinch to zoom   ·   Drag to pan   ·   Click a measurement to plot it",
-        14,h-29,w-28,12,NSFontWeightRegular,muted(),NSTextAlignmentCenter);
+    if(!_fullRange && _c.clipped)for(int k=0;k<_c.count;k++){[amber() setFill];[_markers[_c.column[k]] fill];}
+    [self drawOverview];
+    [self drawCursor];
+    NSString *help=w>=855?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":
+                           @"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Drag the timeline to zoom";
+    graphLabel(help,14,h-23,w-28,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
 }
 @end

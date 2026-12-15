@@ -181,3 +181,12 @@ The progress bar updates in smaller steps. When the meter pauses, the export win
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.7.1.zip`
 - SHA-256 `b5638dee39b1e36be37075c4b9d60e5e12faf3121e4905d8ee43bd3ac72b0e99`
+
+## Mac 1.8.0 · Compare six measurements
+
+Plot multiple traces with independent scales and a shared cursor. Click a tile to toggle it, Option-click to isolate it or drag across the timeline to zoom.
+
+- Build 16 · `mac-v1.8.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.8.0.zip`
+- SHA-256 `68ff79414977a9cbc07d516cc359cd87a1b045d802ae2da34425fadf5d9a9f1d`
