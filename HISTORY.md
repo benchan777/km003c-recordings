@@ -37,3 +37,12 @@ Added Browse Storage, progress indicators and a manual interval option for recor
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.2.zip`
 - SHA-256 `8a1af45d908a9590e2aea0ac2c5c941a0dd7aee7061378450b44b0a2f6bdf7da`
+
+## Mac 1.2.1 · Export startup fix
+
+Fixed a progress window error that could prevent CSV or raw JSON export from starting.
+
+- Build 5 · `mac-v1.2.1`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.2.1.zip`
+- SHA-256 `239ad6fac23d41ef21b3aabeb8353252a92baad7d9336743971f6b843ea770b3`

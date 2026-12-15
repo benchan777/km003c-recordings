@@ -34,3 +34,6 @@ Version 1.2:
   CSV with Custom Interval allows direct entry (in seconds); for A02, use 1.
 - USB download uses an indeterminate bar (the helper does not report bytes).
   CSV conversion reports readings processed, followed by Saving the file.
+
+Version 1.2.1 fixes a macOS object-bridging error in the progress window
+that could occur before CSV or raw JSON export began.

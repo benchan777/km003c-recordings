@@ -162,22 +162,32 @@ function run(argv) {
             function pump() { $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.04)); }
             return {
                 visible:true,
-                show(text, percent) {
-                    label.stringValue=text;
-                    if (percent == null) {
-                        bar.indeterminate=true;
-                        bar.startAnimation(null);
-                    } else {
-                        bar.stopAnimation(null);
-                        bar.indeterminate=false;
-                        bar.doubleValue=percent;
-                    }
-                    panel.makeKeyAndOrderFront(null);
-                    pump();
+                show(text,percent) {
+                    if (!this.visible) return;
+                    try {
+                        label.stringValue=text;
+                        if (percent == null) {
+                            bar.indeterminate=true;
+                            bar.startAnimation(bar);
+                        } else {
+                            bar.stopAnimation(bar);
+                            bar.indeterminate=false;
+                            bar.doubleValue=percent;
+                        }
+                        panel.makeKeyAndOrderFront(panel);
+                        pump();
+                    } catch (_) {this.visible=false;}
                 },
-                pump,
-                hide() {bar.stopAnimation(null);panel.orderOut(null);},
-                close() {bar.stopAnimation(null);panel.close;}
+                pump() {
+                    try {pump();}
+                    catch (_) {$.NSThread.sleepForTimeInterval(0.04);}
+                },
+                hide() {
+                    try {bar.stopAnimation(bar);panel.orderOut(panel);} catch (_) {}
+                },
+                close() {
+                    try {bar.stopAnimation(bar);panel.close;} catch (_) {}
+                }
             };
         } catch (_) {
             // If AppKit cannot open a progress panel, leave export available.
@@ -187,16 +197,28 @@ function run(argv) {
     function downloadWithProgress(args, temp, attempt, progress) {
         if (!progress.visible) return shell(args);
         const errorPath=temp+"/usb-"+attempt+".txt";
-        if (!fm.createFileAtPathContentsAttributes(errorPath,null,null))
-            throw Error("Could not create the local download status file.");
-        const out=$.NSFileHandle.fileHandleForWritingAtPath("/dev/null");
-        const err=$.NSFileHandle.fileHandleForWritingAtPath(errorPath);
+        let task, out, err;
+        function close(handle) {try {if (handle) handle.closeFile;} catch (_) {}}
         try {
-            const task=$.NSTask.alloc.init;
+            // JXA bridges JavaScript null as NSNull for Objective-C objects.
+            // Create the empty stderr file without crossing that boundary.
+            shell(["/usr/bin/touch",errorPath]);
+            out=$.NSFileHandle.fileHandleForWritingAtPath("/dev/null");
+            err=$.NSFileHandle.fileHandleForWritingAtPath(errorPath);
+            if (!out || !err) throw Error("The progress window could not prepare its output.");
+            task=$.NSTask.alloc.init;
             task.launchPath=args[0];
             task.arguments=$(args.slice(1).map(String));
             task.standardOutput=out;
             task.standardError=err;
+        } catch (_) {
+            // Nothing has launched yet. Keep the known-good download path
+            // available if this version of macOS fails to prepare progress.
+            close(out);close(err);
+            progress.show("Downloading over USB…",null);
+            return shell(args);
+        }
+        try {
             task.launch;
             while (task.isRunning) progress.pump();
             if (task.terminationStatus !== 0) {
@@ -204,8 +226,9 @@ function run(argv) {
                 const detail=data?ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data,$.NSUTF8StringEncoding)):"";
                 throw Error(String(detail||"The USB helper could not download the recording.").trim().split(/\r?\n/).slice(-5).join("\n"));
             }
-        } finally {out.closeFile;err.closeFile;}
+        } finally {close(out);close(err);}
     }
+
     function read(device, selected, index, format, dest, intervalOverride) {
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
@@ -316,7 +339,7 @@ function run(argv) {
                 }
             } catch (error) {
                 if (error.errorNumber !== -128)
-                    ask(String(error.message || error) + "\n\nIf this happens again, finish any active recording, close other meter apps, and reconnect the USB data cable before trying again.", ["OK"], "OK");
+                    ask(String(error.message || error) + "\n\nIf the USB connection failed, finish any active recording, close other meter apps, and reconnect the data cable before trying again.", ["OK"], "OK");
             }
         }
     } catch (error) {
