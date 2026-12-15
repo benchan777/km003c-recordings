@@ -1,0 +1,12 @@
+# Release index
+
+Reconstructed in archived build order. Each annotated tag identifies a platform milestone. Commit dates are import dates. Checksums refer to the original distributed ZIP or APK. See README for source coverage.
+
+## Mac 1.0 · First Mac release
+
+Browse recordings over USB and save compatible CSV or raw JSON files. The standalone Mac app includes the USB helper.
+
+- Build 1 · `mac-v1.0`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac.zip`
+- SHA-256 `09f3ce0d36f5e3b706837b6bd0fbcff3f63f9bfe8409e2cd192dbccac7286b60`
