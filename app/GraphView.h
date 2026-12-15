@@ -139,7 +139,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
             self.mode.selectedSegment=_rawMeter?1:0;
             self.mode.accessibilityLabel=@"Graph data";
             [self.mode setToolTip:@"Preview the corrected CSV" forSegment:0];
-            [self.mode setToolTip:@"Original signed meter samples" forSegment:1];
+            [self.mode setToolTip:@"Stored sample magnitudes before counter correction" forSegment:1];
             place(self,self.mode,18,10,184,30);
         }else{
             place(self,glyph(@"doc.text",16,pale()),19,14,20,20);
@@ -212,7 +212,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     return self;
 }
 // Both series originate in the same immutable USB snapshot. Keep time and
-// selection aligned, but never apply positive limits to signed meter data.
+// selection aligned, and let each series use its own vertical scale.
 - (void)replaceSeries:(KMGraph)graph source:(NSData *)data {
     graph.start=_g.start;graph.span=_g.span;graph.selected=_g.selected;
     kmFree(&_g);_g=graph;_sourceData=data;_rawMeter=graph.rawMeter;

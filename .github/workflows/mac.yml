@@ -1,30 +1,48 @@
-name: Mac UI
+name: Mac build
 on:
   push:
-    paths: ['app/**', '.github/workflows/mac.yml']
+    paths: ['app/**', 'km003c-rust/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   appkit:
-    runs-on: macos-26
-    timeout-minutes: 10
+    runs-on: xcode-27
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Compile Apple Silicon UI and icon
-        working-directory: app
+      - name: Select newest installed stable Xcode
         run: |
           test "$(uname -m)" = arm64
+          python3 - <<'PY'
+          import os, pathlib, re
+          versions = {tuple(map(int, match[1].split('.'))): path
+                      for path in pathlib.Path('/Applications').glob('Xcode_*.app')
+                      if (match := re.fullmatch(r'Xcode_(\d+(?:\.\d+)*)\.app', path.name))}
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print(f'DEVELOPER_DIR={versions[max(versions)]}/Contents/Developer', file=env)
+          PY
+      - name: Test AppKit on Apple Silicon
+        working-directory: app
+        run: |
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
-          bash compile-icon.sh "$RUNNER_TEMP/ui" "$RUNNER_TEMP/Icon.plist"
-          clang -arch arm64 -mmacosx-version-min=12.0 -O2 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework JavaScriptCore Picker.m -o "$RUNNER_TEMP/ui/KM003COffline"
-          test "$(lipo -archs "$RUNNER_TEMP/ui/KM003COffline")" = arm64
           node navigation.cjs
           node smoke.cjs
-      - uses: actions/upload-artifact@v4
+          bin="$RUNNER_TEMP/Test.app/Contents"
+          mkdir -p "$bin/MacOS" "$bin/Resources"
+          cp Native.js "$bin/Resources/"
+          cp Info.plist "$bin/"
+          clang -arch arm64 -mmacosx-version-min=12.0 -O2 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework JavaScriptCore AppKitTest.m -o "$bin/MacOS/KM003COffline"
+          "$bin/MacOS/KM003COffline"
+      - name: Build and verify the signed app
+        run: |
+          rustc --version
+          bash app/build-mac.sh
+          shasum -a 256 app/build.*/*.zip
+      - uses: actions/upload-artifact@v6
         with:
-          name: Mac-UI
-          path: ${{ runner.temp }}/ui/
+          name: KM003C-Mac
+          path: app/build.*/*.zip

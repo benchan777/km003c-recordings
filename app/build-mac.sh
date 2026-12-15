@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run on macOS with Xcode Command Line Tools and Rust 1.97+.
+# Run on macOS with Xcode 26 or later and Rust 1.97+.
 set -euo pipefail
 if [[ "$(uname -m)" != arm64 ]]; then
     echo "Run this build natively on Apple Silicon." >&2
@@ -24,7 +24,7 @@ bin="$app/Contents/MacOS"
 res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 cp target/aarch64-apple-darwin/release/offline-log "$bin/offline-log"
-clang -O2 -arch arm64 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
+clang -O2 -arch arm64 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
 cp "$src/Info.plist" "$app/Contents/"
 cp "$src/Native.js" "$res/"
 (cd "$src" && bash compile-icon.sh "$res" "$dest/Icon.plist")

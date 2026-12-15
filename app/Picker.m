@@ -731,7 +731,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.detailsCopyButton=detailsCopyButton;
     place(root,detailsCopyButton,22,-20,132,34);
     NSButton *done=button(@"Done",self,@selector(closeSheet:));
-    done.keyEquivalent=@"\r"; 
+    done.keyEquivalent=@"\r";
     place(root,done,-22,-20,102,34);
     NSButton *esc=[NSButton buttonWithTitle:@"" target:self action:@selector(closeSheet:)];
     esc.keyEquivalent=@"\033";esc.bordered=NO;[root addSubview:esc];
