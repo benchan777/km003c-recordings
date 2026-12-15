@@ -541,7 +541,7 @@ internal fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean, Boolea
             }
             Text(
                 if (mode == 1) "Raw JSON keeps signed readings and checks the meter’s final totals."
-                else "CSV shows positive readings and uses the meter’s Wh and Ah totals.",
+                else "CSV counts Wh and Ah in both directions and skips abrupt counter jumps.",
                 modifier = Modifier.padding(vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )

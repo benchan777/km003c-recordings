@@ -25,41 +25,11 @@ class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? =
     private fun compact(x: Double) =
         BigDecimal(x, precision).setScale(12, HALF_UP).stripTrailingZeros().toPlainString()
 
-    // Micro-units are exact. Widen before taking the magnitude of Int.MIN_VALUE.
-    private fun total(raw: Int) = BigDecimal.valueOf(abs(raw.toLong()), 6).toPlainString()
-
     private fun magnitude(i: Int, col: Int) = abs(data.getInt(16 * i + 4 * col).toLong())
-
-    // Work in integer µWh. A real restart stays low on the next sample.
-    // Compare unadjusted neighbors, so multiple restarts add each segment once.
-    val resets by lazy {
-        (1 until count - 1).filter { i ->
-            val prior = magnitude(i - 1, 3)
-            val now = magnitude(i, 3)
-            val next = magnitude(i + 1, 3)
-            // A direct direction reversal alone is ambiguous.
-            val sameDirection = field(i - 1, 3) * field(i, 3) >= 0
-            sameDirection && prior >= 10 && (i == 1 || prior >= magnitude(i - 2, 3)) &&
-                now * 100 <= prior * 15 && next >= now && next * 2 <= prior &&
-                (i + 2 >= count || magnitude(i + 2, 3) * 5 < prior * 4)
-        }
-    }
-
-    private fun energy(i: Int, carry: Long): String {
-        val raw = magnitude(i, 3)
-        val final = if (i == count - 1) summary else null
-        if (final == null) return BigDecimal.valueOf(carry + raw, 6).toPlainString()
-        if (carry == 0L) return total(final.energyUwh)
-        // Prefer the final segment's summary, but never add the carry twice
-        // if the meter already reports a whole-recording total.
-        val end = abs(final.energyUwh.toLong())
-        val value = when {
-            end >= raw + carry -> end
-            end >= raw && (end - raw) * 2 < carry -> carry + end
-            else -> carry + raw
-        }
-        return BigDecimal.valueOf(value, 6).toPlainString()
-    }
+    private fun track(col: Int) = CounterTrack(LongArray(count) { data.getInt(16 * it + 4 * col).toLong() })
+    private val energy by lazy { track(3) }
+    private val charge by lazy { track(2) }
+    val resets by lazy { (energy.events + charge.events).distinct().sorted() }
 
     // Read meter integers directly. The summary belongs only to CSV export.
     fun rawGraph(name: String, ms: Int, check: () -> Unit): GraphData {
@@ -85,19 +55,13 @@ class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? =
         out.write(
             "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n"
         )
-        var carry = 0L
-        var segment = 0
+        val finalWh = energy.finalValue(summary?.energyUwh)
+        val finalAh = charge.finalValue(summary?.chargeUah)
         for (i in 0 until count) {
-            if (resets.getOrNull(segment) == i) {
-                carry += magnitude(i - 1, 3)
-                segment++
-            }
             val v = field(i, 0) / 1e6
             val a = field(i, 1) / 1e6
-            // The meter can accumulate a little more after the final sample.
-            val final = if (i == count - 1) summary else null
-            val ah = total(final?.chargeUah ?: data.getInt(i * 16 + 8))
-            val wh = energy(i, carry)
+            val ah = BigDecimal.valueOf(if (i == count - 1) finalAh else charge.values[i], 6).toPlainString()
+            val wh = BigDecimal.valueOf(if (i == count - 1) finalWh else energy.values[i], 6).toPlainString()
             val vd = shown(abs(v))
             val ad = shown(abs(a))
             val power = compact(vd.toDouble() * ad.toDouble())

@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.9.1",
+            16,
+            "Energy and charge in both directions",
+            "View graph and CSV add the magnitude of signed Wh and Ah changes, even through zero. Abrupt jumps are skipped. Jump to each change to compare with Raw graph. Raw JSON stays unchanged.",
+        ),
+        Release(
             "1.9.0",
             15,
             "Raw graphs and Wh recovery",

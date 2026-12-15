@@ -424,3 +424,12 @@ View Graph and CSV add the magnitude of signed Wh and Ah changes, even through z
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.14.1.zip`
 - SHA-256 `d2aa353f2fe9d7350132bf95f892ed6566e8acdbf8c6334eb45e1a425b924082`
+
+## Android 1.9.1 · Energy and charge in both directions
+
+View graph and CSV add the magnitude of signed Wh and Ah changes, even through zero. Abrupt jumps are skipped. Jump to each change to compare with Raw graph. Raw JSON stays unchanged.
+
+- Build 16 · `android-v1.9.1`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.9.1.apk`
+- SHA-256 `bd3ef9bd410b14d2866160a3d8012d520c7badcf737c0928916f443055ef69c9`

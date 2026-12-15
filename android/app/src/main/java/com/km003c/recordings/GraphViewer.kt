@@ -158,7 +158,7 @@ fun GraphViewer(
     var mask by
         rememberSaveable(data) {
             val savedMask = prefs.getInt("traces", DEFAULT_TRACES).takeIf { it in 1..ALL_TRACES } ?: DEFAULT_TRACES
-            mutableIntStateOf(if (data.resets.isEmpty()) savedMask else savedMask or Metric.ENERGY.bit)
+            mutableIntStateOf(if (data.resets.isEmpty()) savedMask else savedMask or Metric.ENERGY.bit or Metric.CAPACITY.bit)
         }
     var previous by rememberSaveable(data) { mutableIntStateOf(0) }
     var selected by
@@ -347,14 +347,14 @@ fun GraphViewer(
                             change(Viewport(start, window.width))
                             index = (index + 1) % data.resets.size
                             selected = target
-                            mask = mask or Metric.ENERGY.bit
+                            mask = mask or Metric.ENERGY.bit or Metric.CAPACITY.bit
                             fullRange = true
                         },
                         modifier = Modifier.fillMaxWidth().height(36.dp),
                         contentPadding = PaddingValues(0.dp),
                     ) {
-                        val label = if (data.rawMeter) "Original Wh" else "Adjusted Wh"
-                        Text(label + "  ·  Jump to reset " + (index + 1) + "/" + data.resets.size + " at " + time,
+                        val label = if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
+                        Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
                              color = Trace, fontSize = 13.sp)
                     }
                 }

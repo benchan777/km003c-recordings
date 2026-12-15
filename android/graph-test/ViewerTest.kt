@@ -69,7 +69,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Raw graphs and Wh recovery").assertIsDisplayed()
+        rule.onNodeWithText("Energy and charge in both directions").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -302,7 +302,7 @@ class ViewerTest {
         for (wh in listOf(0, 200, 300, 0, 10, 20)) b.putInt(11000000).putInt(-500000).putInt(-100).putInt(-wh)
         val data = Samples(b.array(), 6).rawGraph("A07.d", 1000) {}
         rule.setContent { MaterialTheme { GraphViewer(data, save = {}, openCsv = {}) {} } }
-        rule.onNodeWithText("Jump to reset", substring = true).performClick()
+        rule.onNodeWithText("Jump to change", substring = true).performClick()
         rule.onNodeWithText("Sample 4 of 6").assertIsDisplayed()
         save("Raw")
     }
@@ -315,7 +315,7 @@ class ViewerTest {
         val rec = Recording("A07.d", 6, 1000, "test")
         val data = previewRecording(rec, compatibleCSV(samples, 1000), samples.resets).data
         rule.setContent { MaterialTheme { GraphViewer(data, save = {}, openCsv = {}) {} } }
-        rule.onNodeWithText("Adjusted Wh", substring = true).performClick()
+        rule.onNodeWithText("Adjusted Wh/Ah", substring = true).performClick()
         rule.onNodeWithText("Sample 4 of 6").assertIsDisplayed()
         rule.onNodeWithText("0.000300 Wh").assertIsDisplayed()
         save("Recovered")

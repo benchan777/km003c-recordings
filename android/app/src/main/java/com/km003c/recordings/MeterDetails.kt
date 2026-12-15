@@ -201,7 +201,7 @@ internal fun About(connected: Boolean, granted: Boolean, serial: String?, back: 
         }
         item {
             Text(
-                "Raw graph reads samples directly. View graph previews the CSV. Both show positive magnitudes. CSV carries the previous Wh total across likely resets. Raw JSON stays unchanged.",
+                "Raw graph reads samples directly. View graph previews the CSV. Both show positive magnitudes. CSV counts energy and charge in both directions and skips abrupt counter jumps. Raw JSON stays unchanged.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -274,7 +274,7 @@ internal fun GraphDestination(close: () -> Unit, save: (Boolean) -> Unit) {
         title = { Text("Save CSV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("CSV uses meter totals and carries Wh forward across detected resets. Raw samples stay unchanged.")
+                Text("CSV adds Wh and Ah in both directions and skips abrupt counter jumps. Raw samples stay unchanged.")
                 Button(onClick = { save(false) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Save to Downloads")
                 }
