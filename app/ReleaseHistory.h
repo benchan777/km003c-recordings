@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.13.0", @29, @"Graph time and visible span",
+          @"Read elapsed time in hours, minutes and seconds in the graph and hover panel. The total duration changes to the visible span as you zoom or select a range."],
         @[@"1.12.5", @28, @"Simpler graph controls",
           @"The graph shows time and sample position without the step buttons. Hover to inspect a reading or use the arrow keys to move one sample at a time. Mac and Android now share the code for raw JSON exports and USB error handling."],
         @[@"1.12.4", @27, @"Export cleanup",

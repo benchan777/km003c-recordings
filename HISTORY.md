@@ -361,3 +361,12 @@ The graph shows time and sample position without the step buttons. Tap or drag t
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.7.1.apk`
 - SHA-256 `5a898e591609f2e40bfe4213dea091ff6b5922e837eae75777f2474e395ed8de`
+
+## Mac 1.13.0 · Graph time and visible span
+
+Read elapsed time in hours, minutes and seconds in the graph and hover panel. The total duration changes to the visible span as you zoom or select a range.
+
+- Build 29 · `mac-v1.13.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.13.0.zip`
+- SHA-256 `5048bf96741e9c8688e770ee98f92ebaacbb56bc96bf497cf3df89fdcbdba745`

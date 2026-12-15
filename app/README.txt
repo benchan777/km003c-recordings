@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 1.12.5
+KM003C Offline Recordings for Mac 1.13.0
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -116,3 +116,7 @@ Version 1.12.4 removes temporary transfer diagnostics. Progress is still shown d
 
 Version 1.12.5 removes the on-screen step buttons. The time and sample
 number remain visible. Both apps share raw JSON export and USB error handling.
+
+Version 1.13.0 shows elapsed time and fractional seconds in the graph.
+Total duration changes to Visible span when zoomed in. This measures the
+time between the plot edges. CSV timestamps remain in milliseconds.

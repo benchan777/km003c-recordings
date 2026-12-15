@@ -28,6 +28,22 @@ static void kmFree(KMGraph *g) {
 static double kmFull(const KMGraph *g) {
     return fmax(1,g->rows[g->count-1].ms-g->rows[0].ms);
 }
+// Use the plot edges, even when neither edge lands on a sample.
+// The artificial 1 ms plotting width of a single row has no elapsed time.
+static inline int64_t kmSpanMillis(const KMGraph *g) {
+    return g->count==1 ? 0 : llround(g->span);
+}
+static inline void kmFormatDuration(int64_t ms,char out[48]) {
+    long long s=ms/1000;
+    char fraction[8]="";
+    if(ms%1000) {
+        snprintf(fraction,sizeof fraction,".%03d",(int)(ms%1000));
+        for(int i=3;i>0 && fraction[i]=='0';--i)fraction[i]=0;
+    }
+    if(s>=3600)snprintf(out,48,"%lldh %lldm %lld%ss",s/3600,s/60%60,s%60,fraction);
+    else if(s>=60)snprintf(out,48,"%lldm %lld%ss",s/60,s%60,fraction);
+    else snprintf(out,48,"%lld%ss",s,fraction);
+}
 static void kmReset(KMGraph *g) {
     g->start=g->rows[0].ms; g->span=kmFull(g);
 }

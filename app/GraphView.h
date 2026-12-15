@@ -6,6 +6,12 @@ static NSString *const kmNames[]={@"Voltage",@"Current",@"Power",@"Resistance",@
 static NSString *const kmUnits[]={@"V",@"A",@"W",@"Ω",@"Wh",@"Ah"};
 static NSColor *amber(void){return rgb(0xffc56b);}
 static NSColor *pale(void){return rgb(0xb2c0d2);}
+static NSString *kmDurationText(int64_t ms) {
+    char text[48];
+    kmFormatDuration(ms,text);
+    return [NSString stringWithUTF8String:text];
+}
+// Compact clock labels keep the horizontal axis legible.
 static NSString *elapsedTime(int64_t ms) {
     long long s=ms/1000;
     NSString *base=s>=3600?[NSString stringWithFormat:@"%lld:%02lld:%02lld",s/3600,s/60%60,s%60]:
@@ -464,7 +470,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSRect box=NSMakeRect(left,top,width,height);
     fill(box,9,[rgb(0x080e16) colorWithAlphaComponent:.95]);kmOutline(box,9,rgb(0x475363),1);
     KMRow row=_g.rows[_g.selected];
-    NSString *time=[NSString stringWithFormat:@"%@    %lld ms",elapsedTime(row.ms),(long long)row.ms];
+    NSString *time=[NSString stringWithFormat:@"Elapsed   %@",kmDurationText(row.ms)];
     graphLabel(time,left+11,top+8,width-22,kmFit(time,width-22,12,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
     graphLine(NSMakePoint(left+10,top+28),NSMakePoint(left+width-10,top+28),rgb(0x303c4c),1);
     for(int k=0;k<_c.count;k++){
@@ -485,7 +491,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     fill(self.bounds,0,rgb(0x111924));
     fill(NSMakeRect(14,166,w-28,h-194),12,rgb(0x151f2c));
     KMRow row=_g.rows[_g.selected];
-    NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",elapsedTime(row.ms),_g.selected+1,_g.count];
+    NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",kmDurationText(row.ms),_g.selected+1,_g.count];
+    BOOL zoomed=_g.span<kmFull(&_g);
+    NSString *duration=[NSString stringWithFormat:@"%@   %@",zoomed?@"Visible span":@"Total duration",
+                         kmDurationText(kmSpanMillis(&_g))];
     CGFloat limit=_rangeButton.hidden?w-202:w-319;
     if(!_fullRange && _c.clipped) {
         NSString *note=[NSString stringWithFormat:@"%d off scale",_c.clipped];
@@ -493,7 +502,18 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         limit-=106;
     }
     CGFloat left=18,space=limit-left-3;
-    graphLabel(readout,left,136,space,kmFit(readout,space,13,10),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+    NSColor *spanColor=zoomed?rgb(0x76efd1):pale();
+    NSFont *font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    CGFloat needed=[readout sizeWithAttributes:@{NSFontAttributeName:font}].width+
+                   [duration sizeWithAttributes:@{NSFontAttributeName:font}].width+24;
+    // Stack the readouts when the full-range button and off-scale count need room.
+    if(needed>space) {
+        graphLabel(readout,left,127,space,kmFit(readout,space,12,9),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+        graphLabel(duration,left,144,space,kmFit(duration,space,12,9),NSFontWeightMedium,spanColor,NSTextAlignmentLeft);
+    } else {
+        graphLabel(readout,left,136,space,13,NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+        graphLabel(duration,left,136,space,13,NSFontWeightMedium,spanColor,NSTextAlignmentRight);
+    }
     [self drawAxes];
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];[kmColor(col) setStroke];[_trace[col] stroke];

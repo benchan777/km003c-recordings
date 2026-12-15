@@ -27,6 +27,20 @@ static void exercise(KMGraph *g) {
 }
 int main(int argc,char **argv) {
     assert(argc==2 || argc==3);
+    const int64_t times[]={0,1,7500,59999,60000,274000,4131025,90000000};
+    const char *labels[]={"0s","0.001s","7.5s","59.999s","1m 0s","4m 34s","1h 8m 51.025s","25h 0m 0s"};
+    char duration[48];
+    for(int i=0;i<8;i++){
+        kmFormatDuration(times[i],duration);
+        assert(!strcmp(duration,labels[i]));
+    }
+    KMGraph uneven=load(HEADER LINE "3000\n" LINE "4000\n" LINE "5700\n" LINE "11001\n");
+    assert(kmSpanMillis(&uneven)==8001);
+    kmZoom(&uneven,2,.5);assert(kmSpanMillis(&uneven)==4001);
+    kmMove(&uneven,3000);assert(kmSpanMillis(&uneven)==4001);
+    kmReset(&uneven);assert(kmSpanMillis(&uneven)==8001);
+    kmFree(&uneven);
+    puts("Elapsed time and visible span passed for fractional seconds, gaps, zoom, pan and reset.");
     if(argc==3){
         FILE *a=fopen(argv[2],"r");assert(a);
         char *csv=calloc(1,1000000);
@@ -59,7 +73,7 @@ int main(int argc,char **argv) {
     kmMove(&g,0);assert(g.start==0);kmReset(&g);
     exercise(&g);kmFree(&g);
     g=load("\xef\xbb\xbf" HEADER "\"5.000\",1,5,5,0,0,0");
-    assert(g.count==1 && !strcmp(g.rows[0].raw[0],"5.000"));
+    assert(g.count==1 && kmSpanMillis(&g)==0 && !strcmp(g.rows[0].raw[0],"5.000"));
     exercise(&g);kmFree(&g);
     g=load(HEADER LINE "0\n" LINE "1\n" LINE "100\n" LINE "300\n" LINE "2000\n");
     assert(kmNearest(&g,199)==2 && kmNearest(&g,201)==3);
