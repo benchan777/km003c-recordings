@@ -159,6 +159,7 @@ const MAX_PENDING_RESPONSES: usize = 256;
 const AES_BLOCK_SIZE: usize = 16;
 
 /// Find one attached KM003C matching `selector`.
+#[cfg(not(target_os = "android"))]
 async fn find_device(selector: &DeviceSelector) -> Result<nusb::DeviceInfo, KMError> {
     nusb::list_devices()
         .await?
@@ -364,6 +365,7 @@ pub enum DeviceSelector {
     BusAddress { bus_id: String, device_address: u8 },
 }
 
+#[cfg(not(target_os = "android"))]
 impl DeviceSelector {
     fn matches(&self, device: &nusb::DeviceInfo) -> bool {
         match self {
@@ -533,6 +535,7 @@ impl KM003C {
     /// # Ok(())
     /// # }
     /// ```
+    #[cfg(not(target_os = "android"))]
     pub async fn new(config: DeviceConfig) -> Result<Self, KMError> {
         let is_vendor = config.is_vendor();
         let mut device = Self::connect(config).await?;
@@ -547,6 +550,7 @@ impl KM003C {
     }
 
     /// Internal: Connect to USB device without initialization
+    #[cfg(not(target_os = "android"))]
     async fn connect(config: DeviceConfig) -> Result<Self, KMError> {
         info!("Searching for {}...", config.selector.describe());
         let device_info = find_device(&config.selector).await?;
@@ -598,6 +602,23 @@ impl KM003C {
             }
         }
 
+        Self::claim_usb(device, config).await
+    }
+
+    /// Android grants access through UsbManager; never enumerate or reset that handle.
+    #[cfg(target_os = "android")]
+    pub async fn from_android_fd(fd: std::os::fd::OwnedFd) -> Result<Self, KMError> {
+        let device = nusb::Device::from_fd(fd).await?;
+        let descriptor = device.device_descriptor();
+        if descriptor.vendor_id() != VID || descriptor.product_id() != PID {
+            return Err(KMError::DeviceNotFound);
+        }
+        let mut meter = Self::claim_usb(device, DeviceConfig::vendor().skip_reset()).await?;
+        meter.run_init().await?;
+        Ok(meter)
+    }
+
+    async fn claim_usb(device: nusb::Device, config: DeviceConfig) -> Result<Self, KMError> {
         // Claim the configured interface
         let interface = device.claim_interface(config.interface).await?;
         info!("Interface {} claimed successfully", config.interface);

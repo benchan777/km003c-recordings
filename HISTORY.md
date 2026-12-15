@@ -91,3 +91,12 @@ Moved the CSV fix into the Rust USB helper. CSV exports tolerate differences in 
 - Source archive · reconstructed Rust lineage
 - `KM003C-Offline-Recordings-Mac-v1.4.3.zip`
 - SHA-256 `1863549fcac9640e4a5cd90226e095454bf7076ff6b3184091dd9c583dcce386`
+
+## Android 1.0.0 · First Android release
+
+Connect a KM003C over USB-C, browse saved recordings and export compatible CSV or raw JSON. Save files in Downloads and share them with other apps.
+
+- Build 1 · `android-v1.0.0`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Android-1.0.0.apk`
+- SHA-256 `e2de1dbcae659f1328752ab2b17fa23674df48baf58a1a547ed773d1708a838f`

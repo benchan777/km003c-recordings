@@ -1,0 +1,1 @@
+-keep class com.km003c.recordings.Bridge { *; }
