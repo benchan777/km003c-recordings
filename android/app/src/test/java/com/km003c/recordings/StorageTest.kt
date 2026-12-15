@@ -14,6 +14,21 @@ class StorageTest {
     }
 
     @Test
+    fun storageUnits() {
+        fun size(bytes: Long) = storageSize(bytes, java.util.Locale.US)
+        assertEquals("0 bytes", size(0))
+        assertEquals("96 bytes", size(96))
+        assertEquals("999 bytes", size(999))
+        assertEquals("1 KB", size(1000))
+        assertEquals("70.02 KB", size(first.bytes))
+        assertEquals("140.03 KB", size(first.bytes + second.bytes))
+        assertEquals("999.98 KB", size(999984))
+        assertEquals("1 MB", size(1000000))
+        assertEquals("1.05 MB", size(65535L * 16))
+        assertEquals("70,02 KB", storageSize(first.bytes, java.util.Locale.GERMANY))
+    }
+
+    @Test
     fun recovery() {
         val newKey = first.copy(key = "new")
         assertEquals(newKey, first.refreshed(listOf(second, newKey)))

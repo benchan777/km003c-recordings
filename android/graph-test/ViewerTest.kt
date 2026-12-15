@@ -30,7 +30,7 @@ class ViewerTest {
         rule.onNodeWithText("10,000").assertIsDisplayed()
         rule.onNodeWithText("4,400 s").assertIsDisplayed()
         rule.onNodeWithText("4,375 s").assertIsDisplayed()
-        rule.onAllNodesWithText("70,016 bytes").assertCountEquals(2)
+        rule.onAllNodesWithText("70.02 KB").assertCountEquals(2)
         save("Storage")
     }
 

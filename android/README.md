@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 1.4.0
+# KM003C Recordings for Android 1.4.1
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -16,8 +16,9 @@ claims only vendor interface 0. It has no internet or broad storage permission.
 3. Open KM003C Recordings. Grant access for this USB connection. If the app
    is already open, tap Refresh if needed. Connect only one KM003C at a time.
    The connection panel shows its serial number when available. Tap the
-   info icon for About, or Browse storage for sample limits, bytes used
-   by readings, sample span and the duration reported by the meter.
+   info icon for About, or Browse storage for sample limits, sample span,
+   meter duration and combined sample size. Sizes use decimal KB and MB
+   (1 KB = 1,000 bytes and 1 MB = 1,000,000 bytes).
 4. Tap View graph next to a recording to inspect it directly. During the
    transfer, you can see the number of readings received and cancel.
    The app holds the converted CSV in memory while the graph is open.

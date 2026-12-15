@@ -13,8 +13,21 @@ import androidx.compose.ui.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.text.NumberFormat
+import java.util.Locale
 
 private fun Number.formatted() = NumberFormat.getIntegerInstance().format(this)
+
+// Use decimal units like the Mac. Round the combined byte count only once.
+internal fun storageSize(bytes: Long, locale: Locale = Locale.getDefault()): String {
+    if (bytes < 1000)
+        return NumberFormat.getIntegerInstance(locale).format(bytes) +
+            if (bytes == 1L) " byte" else " bytes"
+    val kbHundredths = (bytes + 5) / 10
+    val mb = kbHundredths >= 100000
+    val hundredths = if (mb) (bytes + 5000) / 10000 else kbHundredths
+    val format = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+    return format.format(hundredths / 100.0) + if (mb) " MB" else " KB"
+}
 
 @Composable
 private fun DetailPage(title: String, back: () -> Unit, items: LazyListScope.() -> Unit) {
@@ -126,7 +139,7 @@ internal fun BrowseStorage(rows: List<Recording>, back: () -> Unit) {
                 "Meter storage",
                 "Recordings" to rows.size.formatted(),
                 "Readings" to rows.sumOf { it.count.toLong() }.formatted(),
-                "Sample data" to (rows.sumOf { it.bytes }.formatted() + " bytes"),
+                "Sample data" to storageSize(rows.sumOf { it.bytes }),
             )
         }
         item {
@@ -141,7 +154,7 @@ internal fun BrowseStorage(rows: List<Recording>, back: () -> Unit) {
                 r.name,
                 "Readings" to r.count.formatted(),
                 "Sample limit" to (r.limit.takeIf { it > 0 }?.formatted() ?: "Unknown"),
-                "Sample data" to (r.bytes.formatted() + " bytes"),
+                "Sample data" to storageSize(r.bytes),
                 "Interval" to (if (r.ms > 0) seconds(r.ms) + " s" else "Unknown"),
                 "Sample span" to
                     (if (r.ms > 0)

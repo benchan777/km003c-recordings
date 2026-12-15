@@ -235,3 +235,12 @@ Browse Storage shows total recordings, readings and sample data, with sizes in b
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.9.0.zip`
 - SHA-256 `763d6eddfb79bdb9c663c07e315cbc11ffe84eb7a6bebf708c91281433a22031`
+
+## Android 1.4.1 · Easier-to-read storage sizes
+
+Browse storage now shows bytes, KB or MB for individual recordings and the combined total.
+
+- Build 8 · `android-v1.4.1`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.4.1.apk`
+- SHA-256 `47cb93b3463d933af320a93689e41d2ec7d13b90636baea7c21bd615440cb5a0`
