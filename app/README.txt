@@ -25,3 +25,12 @@ The two upstream license texts are included in the app's Resources.
 
 v1.1.1: Export checks and reads the recording on one connection, gives USB
 transfers more time, retries one transport timeout, and identifies the failed step.
+
+Version 1.2:
+- Browse Meter Storage opens the recording catalog and its metadata. The USB API
+  does not expose a mountable filesystem or unlisted directories.
+- Compatible CSV compares the reported interval against stored counters when
+  there is enough stable data. If they disagree, choose the known interval.
+  CSV with Custom Interval allows direct entry (in seconds); for A02, use 1.
+- USB download uses an indeterminate bar (the helper does not report bytes).
+  CSV conversion reports readings processed, followed by Saving the file.

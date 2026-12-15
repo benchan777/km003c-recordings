@@ -28,3 +28,12 @@ Export checks and downloads a recording over one connection, allows more time fo
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.1.1.zip`
 - SHA-256 `c3659ce6bc864b1dec0f2f9662509e0d2aac9459961a5c467674516ff9f4c0eb`
+
+## Mac 1.2 · Meter storage and export progress
+
+Added Browse Storage, progress indicators and a manual interval option for recordings with incorrect timing.
+
+- Build 4 · `mac-v1.2`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.2.zip`
+- SHA-256 `8a1af45d908a9590e2aea0ac2c5c941a0dd7aee7061378450b44b0a2f6bdf7da`

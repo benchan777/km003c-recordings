@@ -1,4 +1,5 @@
 ObjC.import("Foundation");
+try { ObjC.import("AppKit"); } catch (_) {}
 
 const header = "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)";
 function quote(value) {
@@ -18,9 +19,35 @@ function number(x, label) {
     if (typeof x !== "number" || !Number.isFinite(x)) throw Error("Invalid " + label + " in the recording.");
     return x;
 }
-function makeCsv(log) {
+// The original firmware counters provide an independent cadence check. Only
+// use stable, moving readings and require charge and energy to agree.
+function intervalEvidence(log) {
+    const candidates = [];
+    const rows = log.samples;
+    for (let i = 1; i < rows.length; i++) {
+        const p = rows[i-1], c = rows[i];
+        const a = c.current_ua, v = c.voltage_uv;
+        if (![a,v,p.current_ua,p.voltage_uv,p.charge_uah,c.charge_uah,p.energy_uwh,c.energy_uwh].every(Number.isFinite) ||
+            Math.abs(a) < 100000 || v < 1000000 ||
+            Math.abs(a-p.current_ua) > Math.abs(a)*0.08 ||
+            Math.abs(v-p.voltage_uv) > v*0.08) continue;
+        const ca = (c.charge_uah-p.charge_uah) * 3600000/a;
+        const ew = (c.energy_uwh-p.energy_uwh) * 3600000/(v*a/1000000);
+        if (ca < 700 || ca > 145000 || ew < 700 || ew > 145000 ||
+            Math.abs(ca-ew) > 0.18*Math.max(ca,ew)) continue;
+        candidates.push(ca);
+    }
+    if (candidates.length < 16) return null;
+    candidates.sort((a,b) => a-b);
+    const median = candidates[Math.floor(candidates.length/2)];
+    const ms = Math.round(median/1000)*1000;
+    if (ms < 1000 || ms > 120000 || Math.abs(ms-median) > ms*0.18) return null;
+    const confirming = candidates.filter(x => Math.abs(x-ms) <= ms*0.20).length;
+    return confirming >= Math.max(16,Math.ceil(candidates.length*0.75)) ? {ms, confirming} : null;
+}
+function makeCsv(log, selectedInterval, update) {
     const meta = log.metadata;
-    const ms = number(meta.interval_ms, "sample interval");
+    const ms = number(selectedInterval == null ? meta.interval_ms : selectedInterval, "sample interval");
     if (!Number.isInteger(ms) || ms <= 0) throw Error("The recording interval must be a positive whole number of milliseconds.");
     if (!Array.isArray(log.samples) || log.samples.length !== meta.sample_count || !log.samples.length)
         throw Error("The downloaded recording was empty or incomplete.");
@@ -38,6 +65,7 @@ function makeCsv(log) {
         const vd = Number(v.toFixed(3)), ad = Number(a.toFixed(3));
         csv.push([plain(vd), plain(ad), compact(vd * ad), ad ? compact(vd / ad) : "0",
                   wh.toFixed(6), ah.toFixed(6), i * ms].join(","));
+        if (update && ((i + 1) % 256 === 0 || i + 1 === log.samples.length)) update(i + 1, log.samples.length);
     });
     return csv.join("\r\n") + "\r\n";
 }
@@ -75,21 +103,124 @@ function run(argv) {
         if (!Array.isArray(entries)) throw Error("The meter did not return a recording list.");
         return entries;
     }
-    function read(device, selected, index, format, dest) {
+    function customInterval(defaultMs) {
+        const choice = ui.displayDialog("Enter the interval between samples in seconds. For example, type 1 for one reading per second.",
+            {withTitle:title, defaultAnswer:String(defaultMs/1000), buttons:["Cancel","Use Interval"],
+             defaultButton:"Use Interval", cancelButton:"Cancel"});
+        const text = String(choice.textReturned).trim();
+        if (!/^\d+(?:\.\d{1,3})?$/.test(text)) throw Error("Enter a sample interval in seconds, for example 1 or 2.5.");
+        const ms = Math.round(Number(text)*1000);
+        if (!Number.isFinite(ms) || ms < 1 || ms > 120000) throw Error("The interval must be between 0.001 and 120 seconds.");
+        return ms;
+    }
+    function chooseInterval(log, override) {
+        const recorded = number(log.metadata.interval_ms,"sample interval");
+        if (override !== null) return override;
+        const evidence = intervalEvidence(log);
+        if (!evidence || Math.abs(evidence.ms-recorded) <= 0.20*Math.max(evidence.ms,recorded)) return recorded;
+        const suggested = "Use " + evidence.ms/1000 + " s";
+        const result = ask("The meter reports " + recorded/1000 + " s per reading, but its stored charge and energy suggest " +
+            evidence.ms/1000 + " s. Choose the interval used when you recorded this session.",
+            ["Cancel","Use Meter Interval",suggested],suggested);
+        if (result === "Cancel") return null;
+        return result === suggested ? evidence.ms : recorded;
+    }
+    function storage(entries, meter) {
+        const labels = entries.map((e,i) => (i+1)+". "+e.filename+"  ·  "+e.sample_count+" readings");
+        if (!labels.length) {
+            ask(meter+" / Recordings\n\nNo saved recordings in the meter’s catalog.",["OK"],"OK");
+            return;
+        }
+        while (true) {
+            const picked=ui.chooseFromList(labels, {withTitle:"Meter Storage",withPrompt:
+                meter+" / Recordings\n"+entries.length+" saved entries. The USB interface exposes this catalog, not a browseable disk.",
+                defaultItems:[labels[0]],okButtonName:"Details",cancelButtonName:"Back"});
+            if (!picked || !picked.length) return;
+            const item=entries[labels.indexOf(picked[0])];
+            if (!item) return;
+            ask("Recordings / "+item.filename+"\n\nReadings: "+item.sample_count+
+                "\nReported interval: "+item.interval_ms/1000+" s\nReported duration: "+
+                (Number.isFinite(item.recorded_duration_seconds)?item.recorded_duration_seconds+" s":"not available")+
+                "\nSample data: "+item.sample_count*16+" bytes",["OK"],"OK");
+        }
+    }
+    function progressWindow() {
+        try {
+            const panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer(
+                $.NSMakeRect(0,0,410,104), $.NSWindowStyleMaskTitled, $.NSBackingStoreBuffered, false);
+            panel.title = "Exporting Power-Z recording";
+            panel.releasedWhenClosed = false;
+            const label = $.NSTextField.alloc.initWithFrame($.NSMakeRect(21,61,368,22));
+            label.bezeled = false; label.drawsBackground = false; label.editable = false;
+            const bar = $.NSProgressIndicator.alloc.initWithFrame($.NSMakeRect(21,32,368,17));
+            bar.minValue=0; bar.maxValue=100; bar.style=$.NSProgressIndicatorStyleBar;
+            bar.usesThreadedAnimation=true;
+            panel.contentView.addSubview(label);
+            panel.contentView.addSubview(bar);
+            panel.center;
+            try {$.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyAccessory); $.NSApplication.sharedApplication.activateIgnoringOtherApps(true);} catch (_) {}
+            function pump() { $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.04)); }
+            return {
+                visible:true,
+                show(text, percent) {
+                    label.stringValue=text;
+                    if (percent == null) {
+                        bar.indeterminate=true;
+                        bar.startAnimation(null);
+                    } else {
+                        bar.stopAnimation(null);
+                        bar.indeterminate=false;
+                        bar.doubleValue=percent;
+                    }
+                    panel.makeKeyAndOrderFront(null);
+                    pump();
+                },
+                pump,
+                hide() {bar.stopAnimation(null);panel.orderOut(null);},
+                close() {bar.stopAnimation(null);panel.close;}
+            };
+        } catch (_) {
+            // If AppKit cannot open a progress panel, leave export available.
+            return {visible:false,show(){},pump(){},hide(){},close(){}};
+        }
+    }
+    function downloadWithProgress(args, temp, attempt, progress) {
+        if (!progress.visible) return shell(args);
+        const errorPath=temp+"/usb-"+attempt+".txt";
+        if (!fm.createFileAtPathContentsAttributes(errorPath,null,null))
+            throw Error("Could not create the local download status file.");
+        const out=$.NSFileHandle.fileHandleForWritingAtPath("/dev/null");
+        const err=$.NSFileHandle.fileHandleForWritingAtPath(errorPath);
+        try {
+            const task=$.NSTask.alloc.init;
+            task.launchPath=args[0];
+            task.arguments=$(args.slice(1).map(String));
+            task.standardOutput=out;
+            task.standardError=err;
+            task.launch;
+            while (task.isRunning) progress.pump();
+            if (task.terminationStatus !== 0) {
+                const data=$.NSData.dataWithContentsOfFile(errorPath);
+                const detail=data?ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data,$.NSUTF8StringEncoding)):"";
+                throw Error(String(detail||"The USB helper could not download the recording.").trim().split(/\r?\n/).slice(-5).join("\n"));
+            }
+        } finally {out.closeFile;err.closeFile;}
+    }
+    function read(device, selected, index, format, dest, intervalOverride) {
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
+        const progress=progressWindow();
         try {
-            // The helper checks the catalog and downloads on one USB connection.
-            // Only retry a transport timeout, and never reuse a partial file.
             let path = "";
             for (let attempt = 0; attempt < 2; attempt++) {
                 path = temp + "/capture-" + attempt + ".json";
+                progress.show(attempt?"Retrying USB download…":"Downloading "+selected.sample_count+" readings over USB…",null);
                 try {
-                    shell(route(device).concat(["download", "--index", index, "--format", "json", "--output", path,
+                    downloadWithProgress(route(device).concat(["download", "--index", index, "--format", "json", "--output", path,
                         "--expected-name=" + selected.filename, "--expected-samples=" + selected.sample_count,
-                        "--expected-interval=" + selected.interval_ms]));
+                        "--expected-interval=" + selected.interval_ms]), temp, attempt, progress);
                     break;
                 } catch (e) {
                     if (attempt || !/time\s*out|timed\s*out|elapsed\(/i.test(String(e.message || e))) throw e;
@@ -103,11 +234,22 @@ function run(argv) {
             if (!same(parsed.metadata, selected) || !Array.isArray(parsed.samples) ||
                 parsed.samples.length !== selected.sample_count || !parsed.samples.length)
                 throw Error("The recording changed or the transfer was incomplete.");
-            const out = format === "json" ? data : $(makeCsv(parsed)).dataUsingEncoding($.NSUTF8StringEncoding);
-            if (!out.writeToFileOptionsError(dest, $.NSDataWritingWithoutOverwriting, null))
+            let result=data;
+            let ms=null;
+            if (format === "csv") {
+                progress.hide();
+                ms=chooseInterval(parsed,intervalOverride);
+                if(ms===null) return null;
+                progress.show("Converting readings to CSV…",0);
+                result=$(makeCsv(parsed,ms,(done,total)=>progress.show(
+                    "Converting "+done+" of "+total+" readings…",100*done/total))).dataUsingEncoding($.NSUTF8StringEncoding);
+            }
+            progress.show("Saving the file…",100);
+            if (!result.writeToFileOptionsError(dest, $.NSDataWritingWithoutOverwriting, null))
                 throw Error("Could not save that file. Choose a writable location and a new filename.");
-            return parsed.samples.length;
+            return {count:parsed.samples.length,ms};
         } finally {
+            progress.close();
             fm.removeItemAtPathError(temp, null);
         }
     }
@@ -142,30 +284,35 @@ function run(argv) {
             // Keep the current catalog until the user switches devices or returns.
             try {
                 const entries = catalog(device);
-                if (!entries.length) {
-                    ask("This meter has no saved recordings. Check Storage > Data on the meter.", ["OK"], "OK");
-                    continue;
-                }
                 const recordings = entries.map((item, i) =>
                     (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
                 while (true) {
-                    const choice = ui.chooseFromList(recordings, {withTitle: title,
+                    const browse="Browse Meter Storage";
+                    const choice = ui.chooseFromList(recordings.concat([browse]), {withTitle: title,
                         withPrompt: meterLabel + " — choose a saved recording.",
-                        defaultItems: [recordings[0]], okButtonName: "Continue", cancelButtonName: "Devices"});
+                        defaultItems: [recordings[0] || browse], okButtonName: "Continue", cancelButtonName: "Devices"});
                     if (!choice || !choice.length) break;
+                    if (choice[0] === browse) {storage(entries,meterLabel);continue;}
                     const index = recordings.indexOf(choice[0]), item = entries[index];
                     if (!item) throw Error("The recording selection was not recognized.");
-                    const action = ask("Choose an export format for "+item.filename+".",
-                                       ["Back","Raw JSON","Compatible CSV"], "Compatible CSV");
-                    if (action === "Back") continue;
-                    const format = action === "Raw JSON" ? "json" : "csv";
+                    const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
+                    const action=ui.chooseFromList(formats,{withTitle:title,withPrompt:"Export "+item.filename+".",
+                        defaultItems:[formats[0]],okButtonName:"Continue",cancelButtonName:"Back"});
+                    if (!action || !action.length) continue;
+                    const format = action[0] === formats[2] ? "json" : "csv";
+                    let override=null;
+                    if (action[0]===formats[1]) {
+                        try {override=customInterval(item.interval_ms);}
+                        catch (error) {if (error.errorNumber===-128) continue; throw error;}
+                    }
                     const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
                     let destination;
                     try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
                     catch (error) { if (error.errorNumber === -128) continue; throw error; }
-                    const count = read(device, item, index, format, destination);
-                    ask("Saved "+count+" readings to "+destination+".", ["OK"], "OK");
+                    const saved = read(device, item, index, format, destination, override);
+                    if (saved) ask("Saved "+saved.count+" readings to "+destination+
+                        (saved.ms===null?".":" using "+saved.ms/1000+" s per reading."), ["OK"], "OK");
                 }
             } catch (error) {
                 if (error.errorNumber !== -128)
