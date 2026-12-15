@@ -957,12 +957,19 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     if(self.graphButton){
         NSScrollView *page=(NSScrollView *)self.window.contentView;
         CGFloat bottom=NSMaxY([self.table rectOfRow:self.rows.count-1]);
-        CGFloat available=NSHeight(scroll.contentView.bounds);
-        [root setFrameSize:NSMakeSize(NSWidth(root.bounds),NSHeight(root.bounds)+ceil(bottom-available)+4)];
+        // AppKit installs the column header on the next layout pass. Reserve
+        // it explicitly so the last row is never clipped on initial display.
+        CGFloat header=MAX(36,NSHeight(self.table.headerView.frame));
+        CGFloat height=y+32+8+header+ceil(bottom)+8+10;
+        [root setFrameSize:NSMakeSize(NSWidth(root.bounds),MAX(height,420))];
         [root layoutSubtreeIfNeeded];
         [page tile];
         [root scrollPoint:NSMakePoint(0,-page.contentInsets.top)];
-        if(item>0)[root scrollRectToVisible:[self.table convertRect:[self.table rectOfRow:item] toView:root]];
+        if(item>0){
+            NSRect row=[self.table rectOfRow:item];
+            CGFloat top=y+40+header+NSMidY(row)-NSHeight(page.contentView.bounds)/2;
+            [root scrollPoint:NSMakePoint(0,MAX(-page.contentInsets.top,top))];
+        }
     }else [self.table scrollRowToVisible:item];
     [self.window makeFirstResponder:self.table];
 }

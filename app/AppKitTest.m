@@ -15,6 +15,7 @@ static void snapshot(NSWindow *window, NSString *page) {
     NSString *folder=NSProcessInfo.processInfo.environment[@"KM_TEST_OUTPUT"];
     if(!folder)return;
     NSView *view=window.contentView;
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.25]];
     [window display];
     NSBitmapImageRep *image=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:image];
@@ -44,6 +45,7 @@ int main(void) {
         assert(picker.table.numberOfRows==1 && picker.table.menu.numberOfItems==5);
         assert([[picker.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Export"]);
         snapshot(picker.window,@"Recordings.png");
+        assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:0],5,2)));
         NSMutableArray *many=[NSMutableArray array];
         for(int i=0;i<44;i++){
             NSMutableDictionary *record=[picker.records.firstObject mutableCopy];
@@ -56,6 +58,9 @@ int main(void) {
         assert(page.documentVisibleRect.origin.y>0);
         assert(NSHeight(picker.table.enclosingScrollView.contentView.bounds)>=NSMaxY([picker.table rectOfRow:43]));
         snapshot(picker.window,@"Many.png");
+        NSRect last=[picker.table rectOfRow:43];
+        NSLog(@"Visible %@, last %@",NSStringFromRect(picker.table.visibleRect),NSStringFromRect(last));
+        assert(NSContainsRect(picker.table.visibleRect,NSInsetRect(last,5,2)));
         [picker storagePage:nil];[picker.window display];assert(picker.storage);
         [picker onClose:nil];assert(!picker.storage);
         NSMutableArray *samples=[NSMutableArray array];
