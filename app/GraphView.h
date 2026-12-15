@@ -100,7 +100,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     int _resetCursor;
     KMChart _c;
     KMValueButton *_cards[6];
-    NSButton *_plus,*_minus,*_reset,*_rangeButton,*_axisButton;
+    NSSegmentedControl *_timeZoom;
+    NSPopUpButton *_axisButton;
+    NSMenuItem *_rangeItem;
     KMLimits _limits[6],_autoLimits[6];
     NSTextField *_minimum[6],*_maximum[6],*_axisError;
     BOOL _clearHidden;
@@ -163,19 +165,26 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
             [stack addArrangedSubview:b];_cards[col]=b;
             [b.heightAnchor constraintEqualToConstant:65].active=YES;
         }
-        _rangeButton=button(@"Full Range",self,@selector(toggleRange:));
-        _rangeButton.toolTip=@"Show every value, including the marked readings";
-        place(self,_rangeButton,-288,128,117,32);
-        _axisButton=button(@"Y-axis…",self,@selector(editLimits:));
-        _axisButton.toolTip=@"Set minimum and maximum values for each visible measurement";
-        place(self,_axisButton,-195,128,91,32);
-        _minus=button(@"−",self,@selector(zoomOut:));_plus=button(@"+",self,@selector(zoomIn:));
-        _minus.toolTip=@"Zoom out";_plus.toolTip=@"Zoom in";
-        _minus.accessibilityLabel=_minus.toolTip;_plus.accessibilityLabel=_plus.toolTip;
-        _reset=button(@"Reset",self,@selector(resetZoom:));
-        _reset.toolTip=@"Show the entire timeline (0)";
-        place(self,_minus,-150,128,41,32);place(self,_plus,-108,128,41,32);
-        place(self,_reset,-14,128,92,32);
+        // Keep both groups stationary as the range and selection change.
+        _axisButton=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+        _axisButton.controlSize=NSControlSizeRegular;
+        [_axisButton addItemWithTitle:@"Y-axis"];
+        NSMenuItem *edit=[_axisButton.menu addItemWithTitle:@"Edit Limits…" action:@selector(editLimits:) keyEquivalent:@""];
+        edit.target=self;
+        _rangeItem=[_axisButton.menu addItemWithTitle:@"Full Range" action:@selector(toggleRange:) keyEquivalent:@""];
+        _rangeItem.target=self;
+        _axisButton.toolTip=@"Adjust vertical limits or change the scale";
+        place(self,_axisButton,-173,130,96,28);
+        _timeZoom=[NSSegmentedControl segmentedControlWithLabels:@[@"−",@"+",@"Reset"]
+            trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(timeZoom:)];
+        _timeZoom.segmentStyle=NSSegmentStyleRounded;
+        _timeZoom.accessibilityLabel=@"Timeline zoom";
+        [_timeZoom setWidth:38 forSegment:0];
+        [_timeZoom setWidth:38 forSegment:1];
+        [_timeZoom setToolTip:@"Zoom out on the timeline (−)" forSegment:0];
+        [_timeZoom setToolTip:@"Zoom in on the timeline (+)" forSegment:1];
+        [_timeZoom setToolTip:@"Show the entire timeline (0)" forSegment:2];
+        place(self,_timeZoom,-17,130,144,28);
         if(_rawMeter && _g.resetCount)[self toggleRange:nil];
         else [self refresh:YES];
     }
@@ -194,8 +203,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)refresh:(BOOL)redraw {
     if(redraw)_dirty=YES;
-    _plus.enabled=_g.span>_g.minSpan;
-    _reset.enabled=_minus.enabled=_g.span<kmFull(&_g);
+    [_timeZoom setEnabled:_g.span>_g.minSpan forSegment:1];
+    [_timeZoom setEnabled:_g.span<kmFull(&_g) forSegment:0];
+    [_timeZoom setEnabled:_g.span<kmFull(&_g) forSegment:2];
     for(int k=0;k<6;k++){
         int i=kmOrder[k];
         KMValueButton *card=_cards[i];
@@ -206,6 +216,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         card.needsDisplay=YES;
     }
     self.needsDisplay=YES;
+}
+- (void)timeZoom:(NSSegmentedControl *)control {
+    switch(control.selectedSegment){
+        case 0:[self zoomOut:control];break;
+        case 1:[self zoomIn:control];break;
+        case 2:[self resetZoom:control];break;
+    }
 }
 - (void)toggleRange:(id)sender {
     _fullRange=!_fullRange;
@@ -502,9 +519,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     BOOL fixed=NO;
     for(int k=0;k<_c.count;k++)if(kmLimitsValid(_limits[_c.column[k]]))fixed=YES;
     if(!_fullRange && fixed)kmApplyLimits(&_c,&_g,_limits);
-    _axisButton.title=fixed && !_fullRange?@"Y-axis •":@"Y-axis…";
-    _rangeButton.title=_fullRange?(fixed?@"Restore":@"Focus Scale"):@"Full Range";
-    _rangeButton.toolTip=_fullRange?(fixed?@"Restore your Y-axis limits":@"Focus each scale on its main range"):@"Show every value, including marked readings";
+    _axisButton.itemArray.firstObject.title=_fullRange?@"Y-axis: Full":(fixed?@"Y-axis •":@"Y-axis");
+    _rangeItem.title=_fullRange?(fixed?@"Restore Limits":@"Focus Scale"):@"Full Range";
+    _axisButton.accessibilityLabel=_fullRange?@"Y-axis, full range":(fixed?@"Y-axis, custom limits":@"Y-axis, automatic");
     double measured[6]={0};
     NSDictionary *tickFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium]};
     NSDictionary *unitFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightBold]};
@@ -519,8 +536,6 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     kmLayoutAxes(&_c,_cacheSize.width,measured);
     for(int k=0;k<_c.count;k++)[self buildTrace:_c.column[k]];
-    BOOL hideRange=!_fullRange && !_c.clipped;
-    if(hideRange!=_rangeButton.hidden)_rangeButton.hidden=hideRange;
     [self.window invalidateCursorRectsForView:self];
 }
 - (void)drawAxes {
@@ -634,8 +649,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     KMVisibleTimes times=kmVisibleTimes(&_g);
     NSString *values[]={kmDurationText(times.start),kmDurationText(times.end),kmDurationText(times.width)};
     NSString *labels[]={@"Start",@"End",@"Width"};
-    CGFloat limit=_rangeButton.hidden?w-292:w-412;
-    if(!_fullRange && _c.clipped && w>=830) {
+    CGFloat limit=w-290;
+    if(!_fullRange && _c.clipped) {
         NSString *note=[NSString stringWithFormat:@"%d off scale",_c.clipped];
         graphLabel(note,limit-100,137,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
         limit-=106;

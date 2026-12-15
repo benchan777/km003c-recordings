@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.15.1", @35, @"Compact graph controls",
+          @"The Y-axis menu groups Edit Limits, Full Range and Restore Limits. Timeline zoom and Reset share a single control so the time readouts have more room."],
         @[@"1.15.0", @34, @"Adjustable Y-axis limits",
           @"Choose Y-axis to set a minimum and maximum for each visible measurement or zoom vertically with − and +. Limits stay fixed while you explore the timeline. Use Auto All to restore automatic scaling."],
         @[@"1.14.2", @33, @"Totals from stored samples",

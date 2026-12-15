@@ -27,5 +27,5 @@ for exe in "$bin/offline-log" "$bin/KM003COffline"; do
 done
 for exe in "$bin/offline-log" "$app"; do codesign --force --sign - "$exe"; done
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.15.0.zip"
+ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v1.15.1.zip"
 echo "$dest"

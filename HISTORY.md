@@ -469,3 +469,12 @@ Set a separate minimum and maximum for each visible measurement or use − and +
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.10.0.apk`
 - SHA-256 `6c5ba1015d700a026d861526ad9e17d40501c2033090e81b2ebbef93f07b5813`
+
+## Mac 1.15.1 · Compact graph controls
+
+The Y-axis menu groups Edit Limits, Full Range and Restore Limits. Timeline zoom and Reset share a single control so the time readouts have more room.
+
+- Build 35 · `mac-v1.15.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.15.1.zip`
+- SHA-256 `629fa298f8a6a165eecac81627d0403b35c9514d71a7a0bf9da68cc4e5f1803e`
