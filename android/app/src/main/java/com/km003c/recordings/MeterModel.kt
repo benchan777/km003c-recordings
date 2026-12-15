@@ -39,6 +39,21 @@ class MeterModel(private val app:Application): AndroidViewModel(app) {
     var problem by mutableStateOf<String?>(null)
     var last by mutableStateOf<Saved?>(null)
     var decision by mutableStateOf<Decision?>(null)
+    var graph by mutableStateOf<GraphData?>(null); private set
+    fun closeGraph() { graph=null }
+    fun openGraph(uri:Uri, filename:String?=null)=runTask("Opening CSV…"){
+        graph=withContext(Dispatchers.IO){
+            val resolver=app.contentResolver
+            val name=filename ?: runCatching {
+                val column=android.provider.OpenableColumns.DISPLAY_NAME
+                resolver.query(uri,arrayOf(column),null,null,null)?.use {
+                    if(it.moveToFirst())it.getString(0) else null
+                }
+            }.getOrNull() ?: "Recording.csv"
+            val stream=resolver.openInputStream(uri) ?: error("Unable to open this CSV. Select the file again.")
+            stream.bufferedReader().use { readGraph(it,name) }
+        }
+    }
     private var awaiting:String?=null
     private var generation=0
     private val receiver=object:BroadcastReceiver(){

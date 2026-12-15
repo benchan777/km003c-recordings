@@ -1,0 +1,109 @@
+package com.km003c.recordings
+
+import java.io.Reader
+import java.util.Locale
+import kotlin.math.*
+
+enum class Metric(val title:String,val unit:String,val column:Int) {
+    POWER("Power","W",2), CURRENT("Current","A",1), VOLTAGE("Voltage","V",0),
+    ENERGY("Energy","Wh",4), CAPACITY("Capacity","Ah",5), RESISTANCE("Resistance","Ω",3)
+}
+
+class Reading(val ms:Long, val raw:List<String>, val values:DoubleArray)
+data class Viewport(val start:Double, val width:Double) {
+    val end get()=start+width
+    fun fraction(ms:Long)=((ms-start)/width).toFloat()
+    fun time(fraction:Float)=start+width*fraction.coerceIn(0f,1f)
+}
+
+class GraphData(val name:String,val rows:List<Reading>) {
+    val full=Viewport(rows.first().ms.toDouble(),max(1L,rows.last().ms-rows.first().ms).toDouble())
+    val minSpan=(1..rows.lastIndex).minOfOrNull{rows[it].ms-rows[it-1].ms}?.toDouble() ?: 1.0
+
+    fun nearest(ms:Double):Int {
+        val result=rows.binarySearch{it.ms.toDouble().compareTo(ms)}
+        if(result>=0)return result
+        val right=-result-1
+        if(right==0)return 0
+        if(right==rows.size)return rows.lastIndex
+        return if(ms-rows[right-1].ms<=rows[right].ms-ms)right-1 else right
+    }
+
+    // Keep the same time under the midpoint of a moving pinch gesture.
+    fun transform(window:Viewport,zoom:Float,from:Float,to:Float):Viewport {
+        if(!zoom.isFinite() || zoom<=0 || rows.size==1)return window
+        val span=(window.width/zoom).coerceIn(minSpan,full.width)
+        val position=window.time(from)-span*to.coerceIn(0f,1f)
+        val start=position.coerceIn(full.start,max(full.start,full.end-span))
+        val center=rows[nearest(start+span/2)].ms.toDouble()
+        // Unevenly spaced samples can leave a zoomed window entirely in a gap.
+        return Viewport(start.coerceIn(center-span,center).coerceIn(full.start,max(full.start,full.end-span)),span)
+    }
+    fun visible(window:Viewport):IntRange {
+        val first=nearest(window.start)
+        val last=nearest(window.end)
+        val a=if(rows[first].ms<window.start && first<last)first+1 else first
+        val b=if(rows[last].ms>window.end && last>a)last-1 else last
+        return a..b
+    }
+    fun centered(index:Int,window:Viewport)=Viewport((rows[index].ms-window.width/2)
+        .coerceIn(full.start,max(full.start,full.end-window.width)),window.width)
+}
+
+private const val HEADER="Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
+private val decimal=Regex("""[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?""")
+
+// Keep the exact CSV strings for the cursor. Doubles only control chart geometry.
+fun readGraph(input:Reader,name:String):GraphData {
+    val rows=ArrayList<Reading>()
+    val reader=input.buffered()
+    var lineNo=0
+    var header=false
+    var characters=0
+    val line=StringBuilder()
+    while(true) {
+        val c=reader.read()
+        require(++characters<=16*1024*1024){"CSV exceeds 16 MB. Open a single KM003C export."}
+        if(c>=0 && c!=10) {
+            require(line.length<512){"Line "+(lineNo+1)+" is too long for a KM003C CSV."}
+            line.append(c.toChar())
+            continue
+        }
+        lineNo++
+        val text=line.toString().trim().removePrefix("\uFEFF")
+        line.setLength(0)
+        if(text.isNotBlank()) {
+            val fields=text.split(',').map{it.trim().removeSurrounding("\"").trim()}
+            if(!header) {
+                require(fields.joinToString(",").equals(HEADER,true)){"Choose a Compatible CSV exported by KM003C Recordings on Android or Mac."}
+                header=true
+            } else {
+                require(rows.size<65535){"A recording may contain up to 65,535 readings."}
+                require(fields.size==7){"Expected seven columns on line "+lineNo+"."}
+                val ms=fields.last().toLongOrNull()
+                require(ms!=null && ms in 0L..9007199254740991L && (rows.isEmpty() || ms>rows.last().ms)){
+                    "Time(ms) must increase on line "+lineNo+"."
+                }
+                val values=DoubleArray(6) { i->
+                    val cell=fields[i]
+                    val v=cell.toDoubleOrNull()
+                    require(cell.length<=32 && decimal.matches(cell) && v!=null && v.isFinite() && abs(v)<=1e20){
+                        "Invalid measurement on line "+lineNo+"."
+                    }
+                    v
+                }
+                rows.add(Reading(ms,fields,values))
+            }
+        }
+        if(c<0)break
+    }
+    require(rows.isNotEmpty()){"This file contains no readings. Choose a KM003C CSV."}
+    return GraphData(name,rows)
+}
+
+fun elapsed(ms:Long,precise:Boolean=true):String {
+    val s=ms/1000
+    val base=if(s>=3600) String.format(Locale.US,"%d:%02d:%02d",s/3600,s/60%60,s%60)
+        else String.format(Locale.US,"%d:%02d",s/60,s%60)
+    return if(precise && ms%1000!=0L)base+"."+(ms%1000).toString().padStart(3,'0') else base
+}

@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 1.0.1
+# KM003C Recordings for Android 1.1.0
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -59,3 +59,31 @@ Recording intervals now come from header byte 0x11 in seconds. The value at
 0x14 is the sample limit. Existing exports are unchanged. Re-export recordings
 whose CSV timestamps used an incorrect step. Raw JSON retains interval_ms
 and the legacy metadata word and adds max_samples and completion_marker.
+
+## Viewing a CSV in version 1.1.0
+
+Tap View graph on a newly saved CSV, or tap Open CSV graph on the main screen
+and choose a file from Downloads / KM003C or another document provider.
+The meter can be disconnected. The viewer reads the seven columns of a
+Compatible CSV from either the Android or Mac app. Raw JSON is not supported.
+The viewer uses the file's timestamps, including custom intervals, as written.
+
+- The chart opens on the highest power reading. Tap or drag across the chart
+  to select the nearest sample by time. Use the arrows to step by one row.
+- Pinch to zoom and move two fingers together to pan. The plus and minus
+  buttons zoom around the selected reading. Reset shows the full time range.
+- Tap a measurement to switch the chart to W, A, V, Wh, Ah or ohms.
+  All six readouts come from the same row and preserve its decimal precision.
+  The vertical scale adjusts to the visible readings. The horizontal scale
+  shows elapsed time. The exact CSV timestamp appears in milliseconds.
+- Up to 65,535 samples per recording are supported. The viewer also checks
+  file size, row length and increasing timestamps. It never writes to the CSV.
+
+### Optional touch test
+
+Run the following from the Android directory to exercise the Compose
+viewer with synthetic data under Robolectric. The first run downloads
+Android test images. The test saves full and zoomed views in
+app/build/graph-screens.
+
+    ./gradlew -PgraphUiTest testDebugUnitTest --tests '*ViewerTest'

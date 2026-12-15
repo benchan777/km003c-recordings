@@ -4,6 +4,8 @@ import android.content.*
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
@@ -42,7 +44,9 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant=Color(0xff506466),primary=Color(0xff00695f),onPrimary=Color.White,
                 primaryContainer=Color(0xffd5f4e9)
             )){
-                Home(model){ saved->
+                val graph=model.graph
+                if(graph!=null) GraphViewer(graph,model::closeGraph)
+                else Home(model){ saved->
                     try {
                         val send=Intent(Intent.ACTION_SEND).apply{
                             type=saved.mime
@@ -101,6 +105,9 @@ private fun duration(r:Recording):String {
     val view=LocalView.current
     DisposableEffect(busy){ view.keepScreenOn=busy; onDispose{view.keepScreenOn=false} }
     var choice by remember(vm.meter,vm.entries){ mutableStateOf<Recording?>(null) }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri->
+        if(uri!=null)vm.openGraph(uri)
+    }
     val ready=vm.granted
     val connected=vm.meter!=null
     val rows=vm.entries
@@ -163,10 +170,26 @@ private fun duration(r:Recording):String {
                         Column(Modifier.fillMaxWidth().padding(16.dp)){
                             Text("Saved to Downloads / KM003C",fontWeight=FontWeight.SemiBold)
                             Text(saved.name,fontSize=14.sp)
-                            TextButton(onClick={share(saved)}){Icon(Icons.Default.Share,null);Spacer(Modifier.width(8.dp));Text("Share file")}
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                if(saved.mime=="text/csv") Button(onClick={vm.openGraph(saved.uri,saved.name)},enabled=!busy){Text("View graph")}
+                                TextButton(onClick={share(saved)}){Icon(Icons.Default.Share,null);Spacer(Modifier.width(8.dp));Text("Share file")}
+                            }
                         }
                     }
                 }}
+                item {
+                    Surface(shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth(),enabled=!busy,
+                        onClick={ picker.launch(arrayOf("*/*")) }){
+                        Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                            TraceIcon(colors.primary)
+                            Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
+                                Text("Open CSV graph",fontWeight=FontWeight.SemiBold)
+                                Text("Explore a saved recording",fontSize=14.sp,color=colors.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint=colors.primary)
+                        }
+                    }
+                }
                 if(ready && rows!=null) {
                     item{ Text("On the meter  ·  ${rows.size}",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=8.dp)) }
                     if(rows.isEmpty()) item { Text("No saved recordings. Finish a recording on the meter, then tap Refresh.") }

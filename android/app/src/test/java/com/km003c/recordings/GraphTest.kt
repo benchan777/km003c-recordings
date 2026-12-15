@@ -1,0 +1,75 @@
+package com.km003c.recordings
+
+import org.junit.Test
+import org.junit.Assert.*
+import java.io.StringWriter
+
+class GraphTest {
+    val header="Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
+    fun graph(vararg times:Long)=readGraph((header+"\n"+times.joinToString("\r\n"){"5,1,5,5,0,0,"+it}).reader(),"Test")
+    @Test fun exportedMacFile(){
+        val d=readGraph(javaClass.getResourceAsStream("/mac.csv")!!.reader(),"Mac")
+        assertEquals(140,d.rows.size)
+        assertEquals("23.0165",d.rows[1].raw[Metric.POWER.column])
+        assertEquals("-1.934",d.rows[3].raw[Metric.CURRENT.column])
+        assertEquals("11.901",d.rows[3].raw[Metric.VOLTAGE.column])
+        assertEquals("0.031972",d.rows[1].raw[Metric.ENERGY.column])
+        assertEquals("0.002686",d.rows[1].raw[Metric.CAPACITY.column])
+        assertEquals("6.15357",d.rows[1].raw[Metric.RESISTANCE.column])
+        assertEquals(3,d.nearest(14250.0))
+        assertEquals(0,d.nearest(-1000.0))
+        assertEquals(139,d.nearest(1000000.0))
+    }
+    @Test fun largeAndroidFile(){
+        val out=StringWriter()
+        Samples(ByteArray(16*65535),65535).write(out,120000)
+        val d=readGraph(out.toString().reader(),"Max")
+        assertEquals(65535,d.rows.size)
+        assertEquals(7864080000L,d.rows.last().ms)
+        assertEquals(40000,d.nearest(4800000000.0))
+        assertEquals("0.000000",d.rows.last().raw[Metric.CAPACITY.column])
+        val w=d.transform(d.full,1000000f,1f,1f)
+        assertEquals(65533..65534,d.visible(w))
+    }
+    @Test fun irregularTiming(){
+        val d=graph(0,1,100,300,2000)
+        assertEquals(2,d.nearest(120.0))
+        assertEquals(3,d.nearest(201.0))
+        val w=d.transform(d.full,2f,.25f,.25f)
+        assertEquals(250.0,w.start,1e-6)
+        assertEquals(1000.0,w.width,1e-6)
+        assertEquals(3..3,d.visible(w))
+        val pan=d.transform(w,1f,.25f,.5f)
+        assertEquals(0.0,pan.start,1e-6)
+        assertEquals(d.full,d.transform(pan,.1f,.5f,.5f))
+        val gap=d.transform(d.full,500f,.5f,.5f)
+        assertTrue(d.visible(gap).all{d.rows[it].ms.toDouble() in gap.start..gap.end})
+        assertEquals("1:01:01.025",elapsed(3661025L))
+    }
+    @Test fun allZoomLevels(){
+        val d=graph(*LongArray(1101){it*1000L})
+        for(i in 0..1100 step 11){
+            var w=d.full
+            repeat(14){
+                val anchor=w.fraction(d.rows[i].ms)
+                w=d.transform(w,2f,anchor,anchor)
+                assertTrue(i in d.visible(w))
+                assertTrue(w.start>=0 && w.end<=d.full.end && w.width>=1000)
+            }
+        }
+    }
+    @Test fun single(){
+        val d=graph(0)
+        assertEquals(0..0,d.visible(d.full))
+        assertEquals(d.full,d.transform(d.full,5f,.2f,.4f))
+        val file="\uFEFF"+header+"\r\n\"5.000\",1,5,5,0,0,0"
+        assertEquals("5.000",readGraph(file.reader(),"f").rows.single().raw[0])
+    }
+    @Test fun invalid(){
+        for(s in listOf("",header,"other,file\n1,2",header+"\n1,2,3",header+"\n1,2,NaN,0,0,0,1",header+"\n1,2,3,4,5,6,-10","a".repeat(1024))){
+            assertThrows(IllegalArgumentException::class.java){readGraph(s.reader(),"bad")}
+        }
+        assertThrows(IllegalArgumentException::class.java){graph(0,100,100)}
+        assertThrows(IllegalArgumentException::class.java){graph(0,100,90)}
+    }
+}

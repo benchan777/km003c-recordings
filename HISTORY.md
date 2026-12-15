@@ -127,3 +127,12 @@ Updated the meter and recording screens for light and dark mode. About shows ver
 - Source archive · reconstructed Rust lineage
 - `KM003C-Offline-Recordings-Mac-v1.5.0.zip`
 - SHA-256 `ccee5fb9a50296da623d8998855ee6ee1306b06724a8d13486db88aae72424b8`
+
+## Android 1.1.0 · Interactive CSV graphs
+
+Open a saved CSV or view a graph after export. Drag to inspect exact readings, pinch to zoom and use two fingers to pan.
+
+- Build 3 · `android-v1.1.0`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Android-1.1.0.apk`
+- SHA-256 `c8baa92d2876a7b5300e00f974069054e0fa628bd05223adf4874e2a7c70b87f`
