@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.7.1",
+            12,
+            "Simpler graph controls",
+            "The graph shows time and sample position without the step buttons. Tap or drag to inspect a reading. Android and Mac now share the code for raw JSON exports and USB error handling.",
+        ),
+        Release(
             "1.7.0",
             11,
             "Meter totals and faster downloads",

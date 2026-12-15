@@ -352,3 +352,12 @@ The graph shows time and sample position without the step buttons. Hover to insp
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.5.zip`
 - SHA-256 `9d44858bfbd99bf762fe402f2bd9a276bdf3e8009ef483e8c84f7b87d632f229`
+
+## Android 1.7.1 · Simpler graph controls
+
+The graph shows time and sample position without the step buttons. Tap or drag to inspect a reading. Android and Mac now share the code for raw JSON exports and USB error handling.
+
+- Build 12 · `android-v1.7.1`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.7.1.apk`
+- SHA-256 `5a898e591609f2e40bfe4213dea091ff6b5922e837eae75777f2474e395ed8de`

@@ -7,7 +7,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -187,10 +187,6 @@ fun GraphViewer(
         val at = window.fraction(data.rows[selected].ms)
         change(data.transform(window, by, at, at))
     }
-    fun step(by: Int) {
-        selected = (selected + by).coerceIn(data.rows.indices)
-        if (selected !in data.visible(window)) window = data.centered(selected, window)
-    }
     fun switch(m: Metric, solo: Boolean) {
         if (solo && mask != m.bit) {
             if (previous == 0) previous = mask
@@ -203,15 +199,11 @@ fun GraphViewer(
     }
     val zoomed = window.width < data.full.width
     val density = LocalDensity.current
-    val controls: @Composable RowScope.() -> Unit = {
-        IconButton(onClick = { step(-1) }, enabled = selected > 0) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                "Previous sample",
-                tint = if (selected > 0) PaleText else Mesh,
-            )
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+    val controls: @Composable RowScope.(Boolean) -> Unit = { compact ->
+        Column(
+            Modifier.weight(1f).padding(start = if (compact) 0.dp else 6.dp),
+            horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
             Text(
                 elapsed(point.ms),
                 color = Cursor,
@@ -226,13 +218,6 @@ fun GraphViewer(
                 lineHeight = with(density) { 15.dp.toSp() },
                 color = Pale,
                 maxLines = 1,
-            )
-        }
-        IconButton(onClick = { step(1) }, enabled = selected < data.rows.lastIndex) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                "Next sample",
-                tint = if (selected < data.rows.lastIndex) PaleText else Mesh,
             )
         }
         IconButton(
@@ -296,7 +281,7 @@ fun GraphViewer(
                                 lineHeight = 15.sp,
                             )
                     }
-                    if (compact) controls()
+                    if (compact) controls(true)
                     if (openCsv != null)
                         TextButton(
                             onClick = openCsv,
@@ -359,8 +344,7 @@ fun GraphViewer(
                     Row(
                         Modifier.fillMaxWidth().height(54.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        content = controls,
-                    )
+                    ) { controls(false) }
                 else Spacer(Modifier.height(5.dp))
                 Plot(
                     data,

@@ -341,6 +341,7 @@ dependencies = [
  "num_enum",
  "nusb",
  "rand",
+ "serde_json",
  "strum_macros",
  "thiserror 2.0.20",
  "tokio",

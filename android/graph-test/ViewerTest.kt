@@ -69,7 +69,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Meter totals and faster downloads").assertIsDisplayed()
+        rule.onNodeWithText("Simpler graph controls").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
@@ -388,9 +388,8 @@ class ViewerTest {
             up(1)
         }
         rule.onNodeWithText("Reset").assertIsEnabled()
-        val previous = sample().split(' ')[1].toInt()
-        rule.onNodeWithContentDescription("Next sample").performClick()
-        Assert.assertEquals(previous + 1, sample().split(' ')[1].toInt())
+        rule.onNodeWithContentDescription("Previous sample").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Next sample").assertDoesNotExist()
         rule.onNodeWithContentDescription("Zoom in").performClick()
         save("viewerZoom")
         rule.onRoot().performTouchInput {

@@ -159,14 +159,6 @@ fun elapsed(ms: Long, precise: Boolean = true): String {
 data class GraphScale(val low: Double, val high: Double, val below: Int, val above: Int) {
     val outside
         get() = below + above
-
-    val label
-        get() =
-            when {
-                below == 0 -> "$above above scale"
-                above == 0 -> "$below below scale"
-                else -> "$outside off scale"
-            }
 }
 
 // Only the lowest and highest 2% need to be ordered for scale detection.

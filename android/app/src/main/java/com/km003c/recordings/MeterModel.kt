@@ -18,6 +18,20 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 import org.json.JSONArray
 
+// Native USB errors carry a stable recovery tag. Keep it out of user-facing messages.
+internal class RecordingChanged(message: String) : IOException(message)
+
+internal fun shouldRetryUsb(error: IOException, attempt: Int): Boolean {
+    val message = error.message ?: throw error
+    val detail = message.substringAfter('|')
+    return when (message.substringBefore('|')) {
+        "KM_STALE" -> throw RecordingChanged(detail)
+        "KM_TIMEOUT", "KM_REFUSED" ->
+            if (attempt == 0) true else throw IOException(detail, error)
+        else -> false
+    }
+}
+
 object Bridge {
     init {
         System.loadLibrary("kmphone")
@@ -329,11 +343,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                 return bytes
             } catch (e: IOException) {
                 monitor.checkActive()
-                val msg = e.message.orEmpty()
-                val timeout = msg.contains("timeout", true) || msg.contains("timed out", true)
-                val refused = key.isNotEmpty() &&
-                    (msg.contains("was rejected", true) || msg.contains("is not readable", true))
-                if (attempt == 1 || !(timeout || refused)) throw e
+                if (!shouldRetryUsb(e, attempt)) throw e
                 status = "Retrying USB transfer…"
                 monitor.update("Retrying USB transfer…")
                 repeat(10) {
@@ -383,8 +393,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             val bytes =
                 try {
                     fetch(d, r.key, raw, monitor)
-                } catch (e: IOException) {
-                    if (e.message != "KM_STALE") throw e
+                } catch (_: RecordingChanged) {
                     check(meter == d && granted) { "Meter disconnected. Reconnect and refresh." }
                     monitor.update("Refreshing recording list")
                     val fresh = catalog(fetch(d, monitor = monitor))
@@ -400,8 +409,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                     r = updated
                     try {
                         fetch(d, r.key, raw, monitor)
-                    } catch (retry: IOException) {
-                        if (retry.message != "KM_STALE") throw retry
+                    } catch (_: RecordingChanged) {
                         entries = catalog(fetch(d, monitor = monitor))
                         error("Recordings are still changing. Finish recording and select again.")
                     }
