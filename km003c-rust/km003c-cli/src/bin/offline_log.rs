@@ -1,3 +1,6 @@
+#[path = "offline_log/diagnostics.rs"]
+mod diagnostics;
+use diagnostics::event;
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -67,6 +70,10 @@ enum Command {
         #[arg(long)]
         progress: bool,
 
+        /// Stream timing records to the Mac app alongside progress.
+        #[arg(long, requires = "progress")]
+        diagnostics: bool,
+
         /// Zero-based index shown by the metadata command.
         #[arg(short, long, default_value_t = 0)]
         index: usize,
@@ -75,7 +82,7 @@ enum Command {
         #[arg(short, long, value_enum, default_value_t = OutputFormat::Csv)]
         format: OutputFormat,
 
-        /// The Mac app will derive CSV totals from samples in this JSON download.
+        /// The Mac app will use the sample counters and recording summary for CSV.
         #[arg(long, requires_all = ["expected_name", "expected_samples", "expected_interval"])]
         for_csv: bool,
 
@@ -135,11 +142,20 @@ async fn recheck_download<F: Future>(download: F) -> F::Output {
     let mut tick = interval_at(Instant::now() + RECHECK, RECHECK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     tokio::pin!(download);
+    let mut heartbeat = Instant::now();
+    let mut polls = 0;
     loop {
         tokio::select! {
             biased;
             result = &mut download => return result,
-            _ = tick.tick() => {}
+            _ = tick.tick() => {
+                polls += 1;
+                if heartbeat.elapsed() >= Duration::from_millis(1000) {
+                    event(format_args!("rechecks={polls} in {}ms", heartbeat.elapsed().as_millis()));
+                    heartbeat = Instant::now();
+                    polls = 0;
+                }
+            }
         }
     }
 }
@@ -175,7 +191,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     } else {
         tracing::Level::WARN
     };
-    tracing_subscriber::fmt().with_max_level(log_level).with_writer(std::io::stderr).init();
+    let _trace = matches!(args.command, Command::Download { diagnostics: true, .. }).then(diagnostics::start);
+    let subscriber = tracing_subscriber::fmt().with_max_level(log_level).with_writer(std::io::stderr);
+    if _trace.is_some() {
+        // Keep the dedicated nusb event filter installed.
+        tracing::subscriber::set_global_default(subscriber.finish())?;
+    } else {
+        subscriber.init();
+    }
 
     if matches!(args.command, Command::Devices) {
         let devices: Vec<_> = connected_meters().await?.iter().map(|device| json!({
@@ -187,6 +210,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    event(format_args!("select device"));
     let mut config = DeviceConfig::vendor();
     if let (Some(bus_id), Some(device_address)) = (args.usb_bus, args.usb_address) {
         if args.reset {
@@ -205,15 +229,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config = config.skip_reset();
     }
 
+    event(format_args!("open and initialize"));
     let mut device = tokio::time::timeout(OPEN_LIMIT, KM003C::new(config))
         .await
         .map_err(|_| "Opening the USB connection to the meter timed out.")?
         .map_err(|err| format!("Opening the USB connection to the meter: {err}"))?;
+    event(format_args!("read catalog"));
     let entries = tokio::time::timeout(CATALOG_LIMIT, device.request_log_metadata())
         .await
         .map_err(|_| "Reading the saved-recording list over USB timed out.")?
         .map_err(|err| format!("Reading the saved-recording list over USB: {err}"))?;
 
+    event(format_args!("catalog entries={}",entries.len()));
     match args.command {
         Command::Devices => unreachable!("device enumeration is handled before connecting"),
         Command::Metadata { json } => {
@@ -224,7 +251,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 print_metadata_list(&entries, json)?;
             }
         }
-        Command::Download { progress, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
+        Command::Download { progress, diagnostics: _, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
                 .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
@@ -242,21 +269,42 @@ async fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 FinalCounters::RequireMatch
             };
-            let mut stdout = std::io::stdout();
+            event(format_args!("download count={} bytes={} interval_ms={} marker={} flags={} limit_s=180",
+                metadata.sample_count, metadata.data_size(), metadata.interval_millis(), metadata.completion_marker, metadata.flags));
+            let stdout = std::io::stdout();
             if progress {
-                report(&mut stdout, 0, usize::from(metadata.sample_count));
+                report(&mut stdout.lock(), 0, usize::from(metadata.sample_count));
             }
             let download = device.download_offline_log_with_progress(metadata, counters, |done, total| {
-                if progress { report(&mut stdout, done, total); }
+                if progress {
+                    let start = std::time::Instant::now();
+                    report(&mut stdout.lock(), done, total);
+                    let us = start.elapsed().as_micros();
+                    if us > 1000 { event(format_args!("progress pipe blocked {us}us at {done}")); }
+                }
             });
             #[cfg(target_os = "macos")]
             let download = recheck_download(download);
             let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
                 .await
-                .map_err(|_| "Downloading the saved samples over USB timed out.")?
+                .map_err(|_| {
+                    event(format_args!("overall download timeout"));
+                    "Downloading the saved samples over USB timed out."
+                })?
+                .inspect_err(|err| {
+                    use km003c_lib::error::KMError::*;
+                    let kind = match err {
+                        Timeout(_) => "timeout", Usb(_) => "usb", Io(_) => "io", Protocol(_) => "protocol",
+                        InvalidPacket(_) => "invalid-packet", InsufficientData {..} => "short-data", _ => "other"
+                    };
+                    event(format_args!("download error {kind}"));
+                })
                 .map_err(|err| format!("Downloading the saved samples over USB: {err}"))?;
+            event(format_args!("decoded={} closing USB",log.samples.len()));
             drop(device);
+            event(format_args!("USB closed, encoding capture"));
             write_log(&path, format, &log)?;
+            event(format_args!("capture written"));
             if !progress {
                 println!("Wrote {} samples to {}", log.samples.len(), path.display());
             }
@@ -469,6 +517,17 @@ mod tests {
             data_offset: 0,
             reserved_tail: [0; 8],
         }
+    }
+
+    #[test]
+    fn diagnostics_use_progress_pipe_for_both_export_modes() {
+        for mode in ["--for-csv", "--review-counters"] {
+            let args = Args::try_parse_from(["offline-log","download","--progress",mode,
+                "--expected-name=A06.d","--expected-samples=4132","--expected-interval=1000",
+                "--format","json","--diagnostics","--output","capture.json"]).unwrap();
+            assert!(matches!(args.command, Command::Download {diagnostics:true, progress:true, ..}));
+        }
+        assert!(Args::try_parse_from(["offline-log","download","--diagnostics"]).is_err());
     }
 
     #[test]

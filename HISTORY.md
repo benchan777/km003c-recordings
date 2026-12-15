@@ -307,3 +307,12 @@ The app rechecks pending USB reads during exports and direct graph loading. This
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.1.zip`
 - SHA-256 `847e27bfd22afa22a566b9b49da56ddf0f026796f13305e4023983942fde8dc1`
+
+## Mac 1.12.2 · Export diagnostics
+
+Added temporary timing diagnostics to investigate delays during USB transfers.
+
+- Build 25 · `mac-v1.12.2`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.2.zip`
+- SHA-256 `a4b125269d33029e11675904a4cbfe08971001e83f669e97512b7e40682b9b19`

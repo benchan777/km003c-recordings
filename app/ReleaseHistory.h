@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.12.2", @25, @"Export debug log",
+          @"Copy a live log during a USB transfer or open Debug Log afterward. The log records timing for CSV, raw JSON and direct graphs. It stays in memory until the next transfer or until you quit."],
         @[@"1.12.1", @24, @"USB download timing",
           @"The app rechecks pending USB reads during exports and direct graph loading. This can shorten pauses near the end of a download if a completion notification is missed. The app still checks that every reading arrived."],
         @[@"1.12.0", @23, @"Meter energy and capacity",

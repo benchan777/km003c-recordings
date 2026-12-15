@@ -185,6 +185,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic) NSUInteger usbRevision;
 @property(nonatomic) BOOL usbPending,usbScanning,usbRetry;
 @property(nonatomic,strong) KMJob *job;
+@property(nonatomic,strong) KMTransferLog *lastTrace;
+@property(nonatomic,strong) NSButton *debugButton;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSWindow *progressSheet;
 @property(nonatomic,strong) NSProgressIndicator *bar,*activity;
@@ -214,6 +216,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)refreshProgress {
     KMJob *job=self.job;
     NSDictionary *p=job.progress;
+    [job.trace tick:p];
     NSString *question=job.question;
     BOOL cancelling=job.cancelled;
     self.confirmButton.hidden=(!question || cancelling);
@@ -305,6 +308,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     place(root,self.cancelButton,-22,-16,104,36);
     self.confirmButton=button(graph?@"View Updated":@"Export Updated",self,@selector(confirmExport:));
     place(root,self.confirmButton,-135,-16,161,36);
+    NSButton *copyLog=button(@"Copy Debug Log",self,@selector(copyTransferLog:));
+    copyLog.toolTip=@"Copy the log so far. The completed log will be available under File → Debug Log.";
+    place(root,copyLog,22,-16,151,36);
     [self refreshProgress];
     [self.window beginSheet:panel completionHandler:nil];
     self.timer=[NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer){[self refreshProgress];}];
@@ -324,7 +330,11 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     job.destination=file;
     BOOL graph=[request[@"kind"] isEqual:@"graph"];
     BOOL transfer=graph || file!=nil;
-    if(transfer) [self beginProgress:graph?request[@"item"][@"filename"]:file.lastPathComponent graph:graph];
+    if(transfer) {
+        self.lastTrace=job.trace=[[KMTransferLog alloc] initWithRequest:request];
+        self.debugButton.enabled=YES;
+        [self beginProgress:graph?request[@"item"][@"filename"]:file.lastPathComponent graph:graph];
+    }
     else {
         self.primary.enabled=NO;
         if(!self.rows.count || ![request[@"kind"] isEqual:@"devices"])
@@ -338,6 +348,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
             NSDictionary *reply=[job execute:request];
             dispatch_async(dispatch_get_main_queue(),^{
                 if(transfer) {
+                    BOOL cancelled=job.cancelled || [reply[@"cancelled"] boolValue];
+                    [job.trace finish:cancelled?@"Cancelled":reply[@"error"]?@"Failed":@"Success"];
                     [self.timer invalidate];self.timer=nil;
                     [self.bar stopAnimation:nil];
                     [self.activity stopAnimation:nil];self.activity=nil;
@@ -479,6 +491,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)usbChanged {
     self.usbRevision++;
+    [self.job.trace note:@"USB device list notification"];
     if(self.aboutOpen) {
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshAboutUSB) object:nil];
         [self performSelector:@selector(refreshAboutUSB) withObject:nil afterDelay:0.4];
@@ -539,7 +552,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
     if(self.window && !self.job) [self usbChanged];
 }
-- (void)usbWake:(NSNotification *)notification { [self usbChanged]; }
+- (void)usbWake:(NSNotification *)notification { [self.job.trace note:@"Mac woke from sleep"]; [self usbChanged]; }
 - (void)watchUSB {
     __weak PZPicker *weakSelf=self;
     self.usbMonitor=[KMUSBMonitor new];
@@ -684,6 +697,50 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)onDoubleClick:(id)sender {
     if(self.table.clickedRow>=0 && self.primary.enabled) [self onButton:self.primary];
+}
+- (void)copyTransferLog:(NSButton *)sender {
+    NSString *snapshot=[self.lastTrace snapshot];
+    if(!snapshot.length)return;
+    NSPasteboard *pb=NSPasteboard.generalPasteboard;
+    [pb clearContents];
+    NSString *original=self.progressSheet?@"Copy Debug Log":@"Copy Log";
+    sender.title=[pb setString:snapshot forType:NSPasteboardTypeString]?@"Copied ✓":@"Copy failed";
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        sender.title=original;
+    });
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if(item.action==@selector(showTransferLog:))return self.lastTrace && !self.window.attachedSheet && !self.job;
+    return YES;
+}
+- (void)showTransferLog:(id)sender {
+    if(self.window.attachedSheet || self.job || !self.lastTrace)return;
+    NSWindow *sheet=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,666,458)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    sheet.title=@"Debug Log";sheet.titleVisibility=NSWindowTitleHidden;
+    sheet.titlebarAppearsTransparent=YES;sheet.releasedWhenClosed=NO;sheet.backgroundColor=paper();
+    NSView *root=sheet.contentView;
+    place(root,text(@"LAST TRANSFER",11,NSFontWeightBold,accent()),24,6,-24,16);
+    place(root,text(@"Debug Log",22,NSFontWeightSemibold,ink()),23,24,-24,30);
+    place(root,text(@"Kept in memory until the next transfer or until you quit.",13,NSFontWeightRegular,muted()),24,60,-24,20);
+    NSScrollView *scroll=[NSTextView scrollableTextView];
+    scroll.hasVerticalScroller=YES;
+    NSTextView *view=scroll.documentView;
+    view.editable=NO;view.selectable=YES;view.richText=NO;
+    view.automaticLinkDetectionEnabled=NO;
+    view.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
+    view.textContainerInset=NSMakeSize(9,10);view.backgroundColor=card();view.textColor=ink();
+    view.string=[self.lastTrace snapshot];
+    place(root,scroll,23,94,-23,-72);
+    NSButton *copy=button(@"Copy Log",self,@selector(copyTransferLog:));
+    copy.bezelColor=rgb(0x007568);copy.keyEquivalent=@"\r";
+    place(root,copy,22,-18,129,36);
+    NSButton *done=button(@"Done",self,@selector(closeSheet:));
+    done.keyEquivalent=@"\033";
+    place(root,done,-22,-18,104,36);
+    [self.window beginSheet:sheet completionHandler:^(NSModalResponse response){
+        if(self.usbPending)[self scheduleUSBCheck:0];
+    }];
 }
 - (void)copyDetails:(NSButton *)sender {
     NSPasteboard *pasteboard=NSPasteboard.generalPasteboard;
@@ -978,6 +1035,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [main addItem:file];
     file.submenu=[[NSMenu alloc] initWithTitle:@"File"];
     [file.submenu addItemWithTitle:@"Open CSV Graph…" action:@selector(openCSV:) keyEquivalent:@"o"].target=self;
+    [file.submenu addItemWithTitle:@"Debug Log…" action:@selector(showTransferLog:) keyEquivalent:@""].target=self;
     NSApp.mainMenu=main;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notice {
@@ -1029,7 +1087,11 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSView *root=self.window.contentView;
     place(root,text(@"POWER-Z",11,NSFontWeightBold,accent()),26,3,200,16);
     NSString *title=self.devices?@"USB meters":(self.storage?@"Meter storage":@"Recordings");
-    place(root,text(title,27,NSFontWeightBold,ink()),25,20,-285,36);
+    place(root,text(title,27,NSFontWeightBold,ink()),25,20,-414,36);
+    self.debugButton=button(@"Debug Log",self,@selector(showTransferLog:));
+    self.debugButton.enabled=self.lastTrace!=nil;
+    self.debugButton.toolTip=@"View or copy the latest export or direct graph transfer log.";
+    place(root,self.debugButton,-276,15,125,35);
     NSButton *open=button(@" Open CSV…",self,@selector(openCSV:));
     self.openButton=open;
     open.image=symbol(@"chart.xyaxis.line",14);
