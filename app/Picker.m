@@ -387,7 +387,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                             self.initial=[reply[@"index"] integerValue];
                         }
                     } else if(reply[@"devices"]) {
+                        BOOL changed=![self.meters isEqual:reply[@"devices"]];
                         self.meters=reply[@"devices"];
+                        if(changed && [self openSingleMeter])return;
                         NSUInteger match=self.device?[self.meters indexOfObject:self.device]:NSNotFound;
                         self.initial=match==NSNotFound?0:(NSInteger)match;
                     } else {
@@ -532,7 +534,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                 self.entries=nil;
                 self.records=nil;
                 self.storageTotals=nil;
-                [self render];
+                if(![self openSingleMeter])[self render];
             });
         }
     });
@@ -560,6 +562,15 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [self.usbFallback invalidate];
     self.usbMonitor=nil;
+}
+// Only enter on a changed device list. Back to Devices rescans the
+// same list and must leave the picker open, including after read errors.
+- (BOOL)openSingleMeter {
+    if(self.meters.count!=1 || !self.devices || self.catalogView || self.window.attachedSheet || self.job)return NO;
+    self.initial=0;
+    self.device=self.meters.firstObject;
+    [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
+    return YES;
 }
 - (void)scan {
     [self run:@{@"kind":@"devices"} destination:nil];

@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.16.0", @36, @"Automatic recording list",
+          @"Opening the app or connecting a single KM003C loads its saved recordings. With multiple meters, choose one. Back to Devices keeps the picker open."],
         @[@"1.15.1", @35, @"Compact graph controls",
           @"The Y-axis menu groups Edit Limits, Full Range and Restore Limits. Timeline zoom and Reset share a single control so the time readouts have more room."],
         @[@"1.15.0", @34, @"Adjustable Y-axis limits",

@@ -478,3 +478,12 @@ The Y-axis menu groups Edit Limits, Full Range and Restore Limits. Timeline zoom
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.15.1.zip`
 - SHA-256 `629fa298f8a6a165eecac81627d0403b35c9514d71a7a0bf9da68cc4e5f1803e`
+
+## Mac 1.16.0 · Automatic recording list
+
+Opening the app or connecting a single KM003C loads its saved recordings. With multiple meters, choose one. Back to Devices keeps the picker open.
+
+- Build 36 · `mac-v1.16.0`
+- Current Mac source
+- `KM003C-Offline-Recordings-Mac-v1.16.0.zip`
+- SHA-256 `6a50b1d3f27253834ac709e190859fe10298aa9876b3d69eca29b2a88b75cecd`

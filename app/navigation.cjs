@@ -78,3 +78,13 @@ const graphSource=fs.readFileSync(__dirname+"/GraphView.h","utf8");
 assert.doesNotMatch(graphSource,/Previous sample|Next sample|_previous|_next/);
 assert.match(graphSource,/keyCode==123.*step:-1/);
 assert.match(graphSource,/keyCode==124.*step:1/);
+// AppKit runs on macOS. Check both entry points and the unchanged-list
+// guard used when returning to the meter picker.
+const single=picker.slice(picker.indexOf("- (BOOL)openSingleMeter"),picker.indexOf("- (void)scan {"));
+assert(single.includes("self.meters.count!=1") && single.includes("self.window.attachedSheet || self.job"));
+assert(single.includes("self.device=self.meters.firstObject") && single.includes('@"kind":@"catalog"'));
+assert(picker.includes('BOOL changed=![self.meters isEqual:reply[@"devices"]]'));
+assert(picker.includes("if(changed && [self openSingleMeter])return;"));
+assert(passive.includes("if(!next || [next isEqual:self.meters])return;"));
+assert(passive.includes("if(![self openSingleMeter])[self render];"));
+console.log("Startup, hot-plug and picker return source guards passed.");
