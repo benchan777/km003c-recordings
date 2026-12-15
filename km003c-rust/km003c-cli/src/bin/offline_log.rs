@@ -122,6 +122,28 @@ const OPEN_LIMIT: Duration = Duration::from_secs(20);
 const CATALOG_LIMIT: Duration = Duration::from_secs(20);
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(180);
 
+// In nusb 0.2.7 a macOS completion can take the pending waker before it
+// publishes the completed transfer. A reader subscribing in that gap can
+// sleep until another completion or the 10 s message deadline. Poll the
+// SAME pinned download periodically as a backstop. No new device commands,
+// cancelled reads, synthetic progress, or changes to the existing deadlines.
+#[cfg(any(target_os = "macos", test))]
+async fn recheck_download<F: Future>(download: F) -> F::Output {
+    use tokio::time::{Instant, MissedTickBehavior, interval_at};
+
+    const RECHECK: Duration = Duration::from_millis(25);
+    let mut tick = interval_at(Instant::now() + RECHECK, RECHECK);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    tokio::pin!(download);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut download => return result,
+            _ = tick.tick() => {}
+        }
+    }
+}
+
 async fn connected_meters() -> Result<Vec<nusb::DeviceInfo>, nusb::Error> {
     Ok(nusb::list_devices()
         .await?
@@ -227,6 +249,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let download = device.download_offline_log_with_progress(metadata, counters, |done, total| {
                 if progress { report(&mut stdout, done, total); }
             });
+            #[cfg(target_os = "macos")]
+            let download = recheck_download(download);
             let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
                 .await
                 .map_err(|_| "Downloading the saved samples over USB timed out.")?
@@ -387,6 +411,47 @@ mod tests {
     use km003c_lib::uom::si::f64::Time;
 
     use super::*;
+
+    #[tokio::test]
+    async fn queued_tail_without_wakeup_finishes_on_same_download() {
+        use std::task::Poll;
+        use tokio::time::timeout;
+
+        for (done, total) in [(4006, 4132), (996, 1126)] {
+            let bytes = (0..total * 16).map(|i| i as u8).collect::<Vec<_>>();
+            let mut starts = 0;
+            let mut progress = vec![];
+            let download = async {
+                starts += 1;
+                let mut data = bytes[..done * 16].to_vec();
+                progress.push(done);
+                for chunk in bytes[done * 16..].chunks(512) {
+                    let mut pending = true;
+                    // The completion becomes visible, but no wake is delivered.
+                    std::future::poll_fn(|_| {
+                        if std::mem::take(&mut pending) { Poll::Pending } else { Poll::Ready(()) }
+                    }).await;
+                    data.extend_from_slice(chunk);
+                    progress.push(data.len() / 16);
+                }
+                data
+            };
+            let result = timeout(Duration::from_secs(2), recheck_download(download)).await.unwrap();
+            assert_eq!(result, bytes);
+            assert_eq!(starts, 1);
+            assert_eq!(progress.last(), Some(&total));
+            assert!(progress.windows(2).all(|p| p[0] < p[1]));
+        }
+    }
+
+    #[tokio::test]
+    async fn rechecks_preserve_timeouts_and_transfer_errors() {
+        let stalled = tokio::time::timeout(Duration::from_millis(90), std::future::pending::<()>());
+        let result = tokio::time::timeout(Duration::from_secs(1), recheck_download(stalled)).await;
+        assert!(result.unwrap().is_err());
+        let error = recheck_download(async { Err::<(), _>("incomplete data") }).await;
+        assert_eq!(error, Err("incomplete data"));
+    }
 
     fn metadata(filename: &[u8]) -> LogMetadata {
         let mut filename_raw = [0; 16];

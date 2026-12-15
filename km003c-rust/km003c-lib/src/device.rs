@@ -153,7 +153,9 @@ pub const ENDPOINT_IN_HID: u8 = 0x85;
 // Default timeout for USB operations
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
 const OFFLINE_CHUNK_TIMEOUT: Duration = Duration::from_secs(10);
-const BULK_TRANSFER_SIZE: usize = 2048;
+// Bound how much the Mac and Android USB stack can buffer before a transfer is visible.
+// Only the host buffer changes. Device messages still end at short packets.
+const BULK_TRANSFER_SIZE: usize = if cfg!(any(target_os = "macos",target_os = "android")) { 512 } else { 2048 };
 const INTERRUPT_TRANSFER_SIZE: usize = 64;
 const MAX_PENDING_RESPONSES: usize = 256;
 const AES_BLOCK_SIZE: usize = 16;
@@ -210,6 +212,32 @@ fn append_memory_chunk(buffer: &mut Vec<u8>, chunk: &[u8], expected_size: usize)
 
     buffer.extend_from_slice(chunk);
     Ok(buffer.len() == expected_size)
+}
+
+// Read one short-packet-delimited memory message. Report received bytes
+// before the delimiter arrives, but only declare completion after validating
+// the entire message, including any extra bytes after the expected length.
+async fn stream_memory_message(
+    message: &mut (impl tokio::io::AsyncRead + Unpin),
+    encrypted: &mut Vec<u8>,
+    expected_size: usize,
+    mut received: impl FnMut(usize),
+) -> Result<(), KMError> {
+    let start = encrypted.len();
+    let mut buffer = [0u8; 2048];
+    loop {
+        let n = message.read(&mut buffer).await?;
+        if n == 0 {
+            if encrypted.len() == start {
+                return Err(KMError::Protocol("Received an empty encrypted memory chunk".to_string()));
+            }
+            return Ok(());
+        }
+        let complete = append_memory_chunk(encrypted, &buffer[..n], expected_size)?;
+        if !complete {
+            received(encrypted.len());
+        }
+    }
 }
 
 fn decrypt_memory_response(encrypted: &[u8], requested_size: u32) -> Result<Vec<u8>, KMError> {
@@ -625,14 +653,16 @@ impl KM003C {
 
         // Create persistent endpoints based on transfer type
         // Using 4 concurrent transfers for better throughput
-        // A bulk response can span multiple 2048-byte transfers. receive_raw()
+        // A bulk response can span multiple transfers. The framed reader
         // joins transfers until the device terminates the response with a short packet.
         let (reader, writer) = match config.transfer_type {
             TransferType::Bulk => {
                 let ep_in = interface.endpoint::<Bulk, _>(config.endpoint_in)?;
                 let ep_out = interface.endpoint::<Bulk, _>(config.endpoint_out)?;
+                let packet = ep_in.max_packet_size();
+                let transfer_size = BULK_TRANSFER_SIZE.next_multiple_of(packet);
                 (
-                    EndpointReaderType::Bulk(ep_in.reader(BULK_TRANSFER_SIZE).with_num_transfers(4)),
+                    EndpointReaderType::Bulk(ep_in.reader(transfer_size).with_num_transfers(4)),
                     EndpointWriterType::Bulk(ep_out.writer(INTERRUPT_TRANSFER_SIZE).with_num_transfers(4)),
                 )
             }
@@ -767,7 +797,7 @@ impl KM003C {
             EndpointReaderType::Bulk(reader) => {
                 // Bulk messages are delimited by a short USB packet. Reading through
                 // this adapter preserves one complete protocol response even when it
-                // is larger than either the caller's buffer or one 2048-byte transfer.
+                // is larger than either the caller's buffer or one USB transfer.
                 let mut message = reader.until_short_packet();
                 let bytes_read = timeout(limit, message.read_to_end(&mut buffer)).await??;
                 message
@@ -899,11 +929,28 @@ impl KM003C {
 
         let mut encrypted = Vec::with_capacity(expected_size);
         while encrypted.len() < expected_size {
-            let chunk = self.read_raw_with_timeout(OFFLINE_CHUNK_TIMEOUT).await?;
-            let complete = append_memory_chunk(&mut encrypted, &chunk, expected_size)?;
-            received(encrypted.len().min(requested_size as usize));
-            if complete {
-                break;
+            match &mut self.reader {
+                EndpointReaderType::Bulk(reader) => {
+                    let mut message = reader.until_short_packet();
+                    timeout(
+                        OFFLINE_CHUNK_TIMEOUT,
+                        stream_memory_message(&mut message, &mut encrypted, expected_size, |n| {
+                            received(n.min(requested_size as usize))
+                        }),
+                    )
+                    .await??;
+                    message.consume_end().map_err(|_| {
+                        KMError::Protocol("Bulk response ended without a short packet".to_string())
+                    })?;
+                    if encrypted.len() == expected_size {
+                        received(requested_size as usize);
+                    }
+                }
+                EndpointReaderType::Interrupt(_) => {
+                    let chunk = self.read_raw_with_timeout(OFFLINE_CHUNK_TIMEOUT).await?;
+                    append_memory_chunk(&mut encrypted, &chunk, expected_size)?;
+                    received(encrypted.len().min(requested_size as usize));
+                }
             }
         }
 
@@ -1471,6 +1518,49 @@ mod tests {
     #[test]
     fn decrypted_memory_response_rejects_an_incorrect_ciphertext_size() {
         assert!(decrypt_memory_response(&[0; 32], 12).is_err());
+    }
+
+    #[tokio::test]
+    async fn progress_before_last_usb_message_finishes() {
+        // 996 / 1126, then five transfers in a single final message.
+        let mut encrypted = vec![0; 996 * 16];
+        let (mut sender, mut reader) = tokio::io::duplex(512);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let stream = stream_memory_message(&mut reader, &mut encrypted, 1126 * 16, |n| {
+            tx.send(n / 16).unwrap();
+        });
+        let send = async {
+            for count in [1028, 1060, 1092, 1124] {
+                sender.write_all(&[1; 512]).await.unwrap();
+                // No delimiter yet. Progress must be visible before the next transfer.
+                assert_eq!(rx.recv().await, Some(count));
+            }
+            sender.write_all(&[2; 32]).await.unwrap();
+            sender.shutdown().await.unwrap();
+        };
+        timeout(Duration::from_secs(2), async {
+            let (result, ()) = tokio::join!(stream, send);
+            result.unwrap();
+        }).await.unwrap();
+        assert_eq!(encrypted.len(), 1126 * 16);
+        assert_eq!(&encrypted[1124 * 16..], &[2; 32]);
+    }
+
+    #[tokio::test]
+    async fn streaming_preserves_message_boundaries_and_checks_lengths() {
+        let mut buf = vec![];
+        let mut counts = vec![];
+        for n in [2544, 2544, 2544, 704] {
+            let bytes = vec![7; n];
+            stream_memory_message(&mut &bytes[..], &mut buf, 8336, |n| counts.push(n)).await.unwrap();
+        }
+        assert_eq!(buf, vec![7; 8336]);
+        assert_eq!(counts, [2048, 2544, 4592, 5088, 7136, 7632]);
+        for bad in [vec![], vec![0; 2049]] {
+            let mut buf = vec![];
+            let result = stream_memory_message(&mut &bad[..], &mut buf, 2048, |_| panic!("premature completion")).await;
+            assert!(result.is_err());
+        }
     }
 
     #[test]

@@ -298,3 +298,12 @@ CSV exports and direct graphs use the meter’s stored Wh and Ah readings. The l
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.0.zip`
 - SHA-256 `d4a5654b9f2c59c027b8b5ca94d3cb56408ac6364ac8f65f734903e942c7096e`
+
+## Mac 1.12.1 · USB download timing
+
+The app rechecks pending USB reads during exports and direct graph loading. This can shorten pauses near the end of a download if a completion notification is missed. The app still checks that every reading arrived.
+
+- Build 24 · `mac-v1.12.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.1.zip`
+- SHA-256 `847e27bfd22afa22a566b9b49da56ddf0f026796f13305e4023983942fde8dc1`
