@@ -1,0 +1,37 @@
+name: Publish Android 2.1.1
+on:
+  push:
+    branches: [publish-android-v2.1.1]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tagged version and signed APK before release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/android-v2.1.1" --jq .sha)" = "7f16c183db317077b3658a8e7b5d05b69c8f31b6"
+          file=KM003C-Android-2.1.1.apk
+          gh api "repos/$GH_REPO/git/blobs/504673998da377cc005b91fbcf69533a725e1c21" -H 'Accept: application/vnd.github.raw+json' > "$file"
+          echo "490f8d4ae7e9b8524280e3277eb87b4785011877d5c26ccf38d5d945dfa3d802  $file" | sha256sum -c
+          cat >notes.md <<'NOTES'
+          ## KM003C Recordings for Android 2.1.1 · Build 22
+
+          Install **KM003C-Android-2.1.1.apk** over 2.1.0. Requires Android 11 or newer, ARM64 and USB host support.
+
+          - Processed graphs use the same rounded fields as the CSV writer. Both graph modes now create CSV only on save.
+          - Zooming reuses a buffer across traces. Exports use simpler formatting for counters and most voltage and current readings.
+          - If at least three consecutive zero counter readings return to within 5% of the previous level, the graph and CSV bridge the gap. The graph flags uncertain corrections. Raw JSON and raw counter readings remain unchanged. Measurements lost during an outage cannot be reconstructed.
+          - A USB disconnect interrupts the active read. Reconnect, grant access and select the recording again.
+          - Choose location temporarily stages the export in the private app cache so Android can recover it after process loss in the file picker. The copy is removed after saving or cancelling. Android can evict cache under storage pressure.
+
+          A06 and A07 exports matched Android 2.1.0 and the verified Mac CSV files byte for byte. Tested on simulated Android 14 and 17 devices. Physical meter testing and on-device performance measurements are pending.
+
+          - SHA-256 `490f8d4ae7e9b8524280e3277eb87b4785011877d5c26ccf38d5d945dfa3d802`
+          NOTES
+          gh release create android-v2.1.1 "$file" --verify-tag --title 'Android v2.1.1 · Graph and export improvements' --notes-file notes.md
