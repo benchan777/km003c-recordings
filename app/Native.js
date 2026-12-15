@@ -54,8 +54,20 @@ function run(argv) {
     function shell(args) {
         return ui.doShellScript(args.map(quote).join(" "));
     }
-    function catalog() {
-        const reply = shell([cli, "metadata", "--json"]).trim();
+    function devices() {
+        const entries = JSON.parse(shell([cli, "devices"]).trim());
+        if (!Array.isArray(entries) || !entries.every(d => typeof d.bus === "string" &&
+            Number.isInteger(d.address) && (d.serial === null || typeof d.serial === "string")))
+            throw Error("The USB helper returned an invalid device list.");
+        return entries;
+    }
+    function route(device) {
+        const args = [cli, "--usb-bus=" + device.bus, "--usb-address=" + device.address];
+        if (device.serial) args.push("--usb-serial=" + device.serial);
+        return args;
+    }
+    function catalog(device) {
+        const reply = shell(route(device).concat(["metadata", "--json"])).trim().replace(/\r\n?/g, "\n");
         if (reply === "No offline logs are stored on the device.") return [];
         // Some releases print diagnostics above their JSON on stdout.
         const start = reply.indexOf("\n[") >= 0 ? reply.indexOf("\n[") + 1 : reply.indexOf("[");
@@ -63,8 +75,8 @@ function run(argv) {
         if (!Array.isArray(entries)) throw Error("The meter did not return a recording list.");
         return entries;
     }
-    function read(selected, index, format, dest) {
-        const now = catalog()[index];
+    function read(device, selected, index, format, dest) {
+        const now = catalog(device)[index];
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
@@ -72,7 +84,7 @@ function run(argv) {
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
         try {
             const path = temp + "/capture.json";
-            shell([cli, "download", "--index", index, "--format", "json", "--output", path]);
+            shell(route(device).concat(["download", "--index", index, "--format", "json", "--output", path]));
             const data = $.NSData.dataWithContentsOfFile(path);
             if (!data || !data.length || data.length > 16777216) throw Error("No usable recording was downloaded.");
             const original = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
@@ -90,30 +102,64 @@ function run(argv) {
     }
     try {
         if (!cli || !fm.isExecutableFileAtPath(cli)) throw Error("The app’s bundled USB helper is missing. Unzip a fresh copy.");
+        let selectedKey = null;
+        const key = d => d.serial ? "serial:" + d.serial + ":" + d.bus + ":" + d.address : d.bus + ":" + d.address;
+        const refresh = "Refresh device list";
         while (true) {
-            if (ask("Connect this Mac to the meter’s HID port with a USB data cable. Close other meter apps and finish any active recording first.",
-                    ["Quit","List Recordings"], "List Recordings") !== "List Recordings") return;
-            const entries = catalog();
-            if (!entries.length) {
-                ask("No saved recordings were found. Check Storage > Data on the meter.", ["OK"], "OK");
+            // Only enumerate USB descriptors during launch and refresh.
+            // The chosen device is opened only when List Recordings is pressed.
+            const connected = devices();
+            if (!connected.length) {
+                if (ask("No POWER-Z KM003C detected. Connect the meter’s HID port with a USB data cable, then refresh.",
+                        ["Quit", "Refresh"], "Refresh") !== "Refresh") return;
                 continue;
             }
-            const labels = entries.map((item,i) => (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
-            const choice = ui.chooseFromList(labels, {withTitle:title, withPrompt:"Select a saved recording.",
-                                                         defaultItems:[labels[0]], okButtonName:"Continue", cancelButtonName:"Back"});
-            if (!choice || !choice.length) continue;
-            const index = labels.indexOf(choice[0]), item = entries[index];
-            if (!item) throw Error("The recording selection was not recognized.");
-            const action = ask("Choose an export format for "+item.filename+".",
-                               ["Back","Raw JSON","Compatible CSV"], "Compatible CSV");
-            if (action === "Back") continue;
-            const format = action === "Raw JSON" ? "json" : "csv";
-            const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
-            let destination;
-            try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
-            catch (error) { if (error.errorNumber === -128) continue; throw error; }
-            const count = read(item, index, format, destination);
-            ask("Saved "+count+" readings to "+destination+".", ["OK"], "OK");
+            const labels = connected.map((device, i) => (i + 1) + ". POWER-Z KM003C" +
+                (device.serial ? "  ·  Serial " + device.serial : "  ·  USB address " + device.address));
+            const preferred = connected.findIndex(d => key(d) === selectedKey);
+            const picked = ui.chooseFromList(labels.concat([refresh]), {
+                withTitle: title, withPrompt: "Choose a detected Power-Z meter.",
+                defaultItems: [labels[preferred >= 0 ? preferred : 0]], okButtonName: "List Recordings",
+                cancelButtonName: "Quit"
+            });
+            if (!picked || !picked.length) return;
+            if (picked[0] === refresh) continue;
+            const deviceIndex = labels.indexOf(picked[0]);
+            const device = connected[deviceIndex];
+            if (!device) throw Error("The selected meter was not recognized.");
+            selectedKey = key(device);
+            // Keep the current catalog until the user switches devices or returns.
+            try {
+                const entries = catalog(device);
+                if (!entries.length) {
+                    ask("This meter has no saved recordings. Check Storage > Data on the meter.", ["OK"], "OK");
+                    continue;
+                }
+                const recordings = entries.map((item, i) =>
+                    (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
+                const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
+                while (true) {
+                    const choice = ui.chooseFromList(recordings, {withTitle: title,
+                        withPrompt: meterLabel + " — choose a saved recording.",
+                        defaultItems: [recordings[0]], okButtonName: "Continue", cancelButtonName: "Devices"});
+                    if (!choice || !choice.length) break;
+                    const index = recordings.indexOf(choice[0]), item = entries[index];
+                    if (!item) throw Error("The recording selection was not recognized.");
+                    const action = ask("Choose an export format for "+item.filename+".",
+                                       ["Back","Raw JSON","Compatible CSV"], "Compatible CSV");
+                    if (action === "Back") continue;
+                    const format = action === "Raw JSON" ? "json" : "csv";
+                    const name = safeName(item.filename) + (format === "json" ? "-raw.json" : "-converted.csv");
+                    let destination;
+                    try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
+                    catch (error) { if (error.errorNumber === -128) continue; throw error; }
+                    const count = read(device, item, index, format, destination);
+                    ask("Saved "+count+" readings to "+destination+".", ["OK"], "OK");
+                }
+            } catch (error) {
+                if (error.errorNumber !== -128)
+                    ask(String(error.message || error) + "\n\nIf the meter was unplugged, reconnect it and refresh the device list.", ["OK"], "OK");
+            }
         }
     } catch (error) {
         if (error.errorNumber !== -128)

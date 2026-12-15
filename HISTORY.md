@@ -10,3 +10,12 @@ Browse recordings over USB and save compatible CSV or raw JSON files. The standa
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac.zip`
 - SHA-256 `09f3ce0d36f5e3b706837b6bd0fbcff3f63f9bfe8409e2cd192dbccac7286b60`
+
+## Mac 1.1 · Meter selection
+
+Connected meters appear at launch. Choose which one to read or refresh the list after plugging in a device.
+
+- Build 2 · `mac-v1.1`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.1.zip`
+- SHA-256 `6b7a68fa59fe61b168f14048dbc05d1a2fafec2321e250e8f8d6281622140f2c`

@@ -3,8 +3,10 @@ KM003C Offline Recordings for Mac
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
    Finish the active session on the meter and quit PowerScope or other meter apps.
-3. Choose List Recordings, select a saved recording, and choose Compatible CSV
-   or Raw JSON. Pick where to save the file.
+3. The app detects connected meters on launch. Select the meter and click
+   List Recordings. If you plug a meter in afterward, choose Refresh device list.
+4. Select a recording, choose Compatible CSV or Raw JSON, and pick where to
+   save it. Choose Devices to switch back to the meter picker.
 
 USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
@@ -17,6 +19,6 @@ cross-built and is not Apple-notarized. Apple explains first-launch checks at:
 https://support.apple.com/en-us/102445
 Never disable Gatekeeper or other Mac security features.
 
-USB support: offline-log from km003c-rs v0.4.0
+USB support: offline-log from km003c-rs v0.4.0 with device selection added.
 https://github.com/okhsunrog/km003c-rs/tree/v0.4.0
 The two upstream license texts are included in the app's Resources.
