@@ -58,6 +58,40 @@ function catalog(device) {
     if (!Array.isArray(entries)) throw Error("The meter did not return a recording list.");
     return entries;
 }
+// The helper filters on VID 5FC9 / PID 0063 before returning devices.
+// Resolve the selected USB route again so About also works over a cached graph.
+function usbDetails(selected) {
+    const live=devices();
+    let meter=live.find(d=>d.bus===selected.bus && d.address===selected.address &&
+        (!selected.serial || d.serial===selected.serial));
+    if(!meter && selected.serial) {
+        const same=live.filter(d=>d.serial===selected.serial);
+        if(same.length===1)meter=same[0];
+    }
+    if(!meter && live.length===1)meter=live[0];
+    return {
+        status:!live.length?"Disconnected":live.length===1?"Connected":live.length+" connected",
+        serial:meter?meter.serial||"Unavailable":"—",
+        route:meter?meter.bus+" / "+meter.address:"—"
+    };
+}
+
+// Decimal KB and MB, rounded to hundredths after summing the raw counts.
+function storageSize(bytes) {
+    if(bytes<1000)return bytes+(bytes===1?" byte":" bytes");
+    const kbHundredths=Math.round(bytes/10);
+    const mb=kbHundredths>=100000;
+    const hundredths=mb?Math.round(bytes/10000):kbHundredths;
+    return (hundredths/100).toLocaleString(undefined,{maximumFractionDigits:2})+(mb?" MB":" KB");
+}
+function catalogInfo(entries) {
+    const samples=entries.reduce((n,r)=>n+r.sample_count,0);
+    return {entries,records:entries.map(rowInfo),summary:{
+        recordings:entries.length.toLocaleString("en-US"),
+        readings:samples.toLocaleString("en-US"),
+        size:storageSize(samples*16)
+    }};
+}
 // The native view receives data directly, independent of fallback list text.
 function rowInfo(item) {
     const intervals=Math.max(0,item.sample_count-1);
@@ -67,7 +101,7 @@ function rowInfo(item) {
     const duration=ms>0 ? (h?h+"h ":"")+(h||m?m+"m ":"")+sec+"s" : "Unknown";
     return {name:item.filename, readings:item.sample_count.toLocaleString("en-US"),
         interval:ms>0 ? ms/1000+" s" : "Unknown", duration,
-        size:(item.sample_count*16).toLocaleString("en-US")+" bytes",
+        size:storageSize(item.sample_count*16),
         limit:item.max_samples>0 ? item.max_samples.toLocaleString("en-US") : "Unknown",
         reported:Number.isFinite(item.recorded_duration_seconds)?item.recorded_duration_seconds+" s":"Unknown"};
 }
@@ -131,13 +165,15 @@ function download(job) {
         }
         const issue=graph?kmGraph(text):kmSave(text);
         if(issue)throw Error(issue);
-        return {count:current.sample_count,ms:current.interval_ms,index:slot,entries:updated||undefined,records:updated?updated.map(rowInfo):undefined};
+        const result={count:current.sample_count,ms:current.interval_ms,index:slot};
+        return updated?Object.assign(result,catalogInfo(updated)):result;
     }
     throw Error("The transfer could not be completed.");
 }
 function performJob(input) {
     try {
         const job=JSON.parse(input);
+        if(job.kind==="about")return JSON.stringify(usbDetails(job.device||{}));
         if(job.kind==="devices"){
             return JSON.stringify({devices:devices().map(d=>{
                 d.label=d.serial?"Serial "+d.serial:"USB address "+d.address;
@@ -146,7 +182,7 @@ function performJob(input) {
         }
         if(job.kind==="catalog"){
             const entries=catalog(job.device);
-            return JSON.stringify({entries,records:entries.map(rowInfo)});
+            return JSON.stringify(catalogInfo(entries));
         }
         if(job.kind==="export" || job.kind==="graph")return JSON.stringify(download(job));
         throw Error("Unknown command");

@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/sysctl.h>
 
 static NSColor *rgb(unsigned n) {
     return [NSColor colorWithSRGBRed:((n>>16)&255)/255. green:((n>>8)&255)/255.
@@ -129,8 +130,47 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     return [base stringByAppendingString:csv?@"-converted.csv":@"-raw.json"];
 }
 
+static NSString *kmMacModel(void) {
+    char model[256]={0};
+    size_t length=sizeof(model);
+    if(sysctlbyname("hw.model",model,&length,NULL,0)!=0 || !model[0])return @"Unavailable";
+    return [NSString stringWithUTF8String:model]?:@"Unavailable";
+}
+
+// Use the host CPU brand even when the Intel slice is running under Rosetta.
+static NSString *kmMacCPU(void) {
+    char cpu[256]={0};
+    size_t length=sizeof(cpu);
+    if(sysctlbyname("machdep.cpu.brand_string",cpu,&length,NULL,0)==0 && cpu[0])
+        return [NSString stringWithUTF8String:cpu]?:@"Unavailable";
+    int arm=0;
+    length=sizeof(arm);
+    return sysctlbyname("hw.optional.arm64",&arm,&length,NULL,0)==0 && arm ? @"Apple Silicon":@"Intel";
+}
+
+static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
+    NSStackView *strip=[[NSStackView alloc] initWithFrame:NSZeroRect];
+    strip.orientation=NSUserInterfaceLayoutOrientationHorizontal;
+    strip.distribution=NSStackViewDistributionFillEqually;
+    strip.alignment=NSLayoutAttributeCenterY;
+    strip.spacing=8;
+    place(hero,strip,203,22,-18,70);
+    for(NSArray *item in @[@[@"Recordings",@"recordings"],@[@"Readings",@"readings"],@[@"Sample data",@"size"]]) {
+        NSView *cell=panel(rgb(0x1c4546),12);
+        [strip addArrangedSubview:cell];
+        [cell.heightAnchor constraintEqualToConstant:70].active=YES;
+        NSTextField *label=text(item[0],12,NSFontWeightMedium,rgb(0xbcd4d2));
+        NSTextField *value=text(summary[item[1]],19,NSFontWeightSemibold,mint());
+        label.alignment=NSTextAlignmentCenter;
+        value.alignment=NSTextAlignmentCenter;
+        value.toolTip=[NSString stringWithFormat:@"%@  %@",item[0],value.stringValue];
+        place(cell,label,4,10,-4,18);
+        place(cell,value,4,30,-4,28);
+    }
+}
+
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
-@property(nonatomic,strong) NSDictionary *device,*data,*info;
+@property(nonatomic,strong) NSDictionary *device,*data,*info,*storageTotals;
 @property(nonatomic,strong) NSArray *meters,*entries,*records;
 @property(nonatomic,strong) NSString *status,*savedCSV;
 @property(nonatomic) NSInteger initial,formatIndex;
@@ -151,7 +191,11 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
 @property(nonatomic,strong) NSButton *primary,*graphButton;
 @property(nonatomic,strong) NSPopUpButton *format;
 @property(nonatomic,copy) NSArray<NSString *> *rows, *actions;
-@property(nonatomic,copy) NSString *back, *detailsText;
+@property(nonatomic,copy) NSString *back, *detailsHeading;
+@property(nonatomic,strong) NSDictionary<NSString *,NSTextField *> *detailFields;
+@property(nonatomic,copy) NSArray<NSString *> *detailKeys;
+@property(nonatomic,strong) NSButton *detailsCopyButton;
+@property(nonatomic) BOOL aboutOpen;
 @property(nonatomic) BOOL devices,storage,finished;
 @end
 
@@ -258,6 +302,11 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
     [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSModalPanelRunLoopMode];
 }
+- (void)acceptCatalog:(NSDictionary *)reply {
+    self.entries=reply[@"entries"];
+    self.records=reply[@"records"];
+    self.storageTotals=reply[@"summary"];
+}
 - (void)run:(NSDictionary *)request destination:(NSURL *)file {
     if(self.job)return;
     self.loadTicket++;
@@ -307,7 +356,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
                         // Keep the existing list, scroll position and export format.
                         // A changed catalog must be refreshed before returning to it.
                         if(reply[@"entries"]) {
-                            self.entries=reply[@"entries"];self.records=reply[@"records"];
+                            [self acceptCatalog:reply];
                             self.initial=[reply[@"index"] integerValue];
                         }
                         if(reply[@"entries"] || self.status.length) {
@@ -330,7 +379,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
                             [NSNumberFormatter localizedStringFromNumber:reply[@"count"] numberStyle:NSNumberFormatterDecimalStyle],
                             file.lastPathComponent];
                         if(reply[@"entries"]) {
-                            self.entries=reply[@"entries"]; self.records=reply[@"records"];
+                            [self acceptCatalog:reply];
                             self.initial=[reply[@"index"] integerValue];
                         }
                     } else if(reply[@"devices"]) {
@@ -338,7 +387,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
                         NSUInteger match=self.device?[self.meters indexOfObject:self.device]:NSNotFound;
                         self.initial=match==NSNotFound?0:(NSInteger)match;
                     } else {
-                        self.entries=reply[@"entries"]; self.records=reply[@"records"];
+                        [self acceptCatalog:reply];
                         self.devices=NO;self.initial=0;self.formatIndex=0;
                     }
                 }
@@ -421,6 +470,10 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
 }
 - (void)usbChanged {
     self.usbRevision++;
+    if(self.aboutOpen) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshAboutUSB) object:nil];
+        [self performSelector:@selector(refreshAboutUSB) withObject:nil afterDelay:0.4];
+    }
     self.usbPending=YES;
     self.usbRetry=YES;
     [self scheduleUSBCheck:0.35];
@@ -468,6 +521,7 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
                 self.device=nil;
                 self.entries=nil;
                 self.records=nil;
+                self.storageTotals=nil;
                 [self render];
             });
         }
@@ -624,13 +678,17 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
 }
 - (void)copyDetails:(NSButton *)sender {
     NSPasteboard *pasteboard=NSPasteboard.generalPasteboard;
+    NSMutableString *copy=[self.detailsHeading mutableCopy];
+    for(NSString *key in self.detailKeys)
+        [copy appendFormat:@"\n%@  %@",key,self.detailFields[key].stringValue];
     [pasteboard clearContents];
-    if([pasteboard setString:self.detailsText forType:NSPasteboardTypeString]) sender.title=@"Copied";
+    if([pasteboard setString:copy forType:NSPasteboardTypeString]) sender.title=@"Copied";
 }
 - (void)showSheet:(NSString *)title subtitle:(NSString *)subtitle rows:(NSArray *)values note:(NSString *)note {
     if(self.window.attachedSheet) return;
-    CGFloat bottom=106+values.count*31;
-    NSWindow *sheet=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,486,bottom+132)
+    CGFloat spacing=values.count>6?26:31;
+    CGFloat bottom=106+values.count*spacing;
+    NSWindow *sheet=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,520,bottom+132)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
     self.sheet=sheet;
     sheet.title=title;sheet.titleVisibility=NSWindowTitleHidden;
@@ -642,42 +700,83 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     place(root,text(title,21,NSFontWeightSemibold,ink()),94,12,-20,28);
     place(root,text(subtitle,14,NSFontWeightMedium,accent()),94,42,-20,21);
     NSView *box=panel(card(),14);
-    place(root,box,24,87,-24,values.count*31+16);
-    NSMutableString *copy=[NSMutableString stringWithFormat:@"%@\n%@",title,subtitle];
+    place(root,box,24,87,-24,values.count*spacing+16);
+    self.detailsHeading=[NSString stringWithFormat:@"%@\n%@",title,subtitle];
+    NSMutableArray *keys=[NSMutableArray array];
+    NSMutableDictionary *fields=[NSMutableDictionary dictionary];
     int i=0;
     for(NSArray *pair in values) {
-        place(box,text(pair[0],13,NSFontWeightRegular,muted()),16,15+31*i,140,20);
+        place(box,text(pair[0],13,NSFontWeightRegular,muted()),16,12+spacing*i,140,20);
         NSTextField *v=text(pair[1],13,NSFontWeightMedium,ink());
         v.alignment=NSTextAlignmentRight;
-        place(box,v,153,15+31*i,-16,20);
-        [copy appendFormat:@"\n%@  %@",pair[0],pair[1]];
+        place(box,v,153,12+spacing*i,-16,20);
+        v.toolTip=v.stringValue;
+        [keys addObject:pair[0]];
+        fields[pair[0]]=v;
         i++;
     }
-    self.detailsText=copy;
+    self.detailKeys=keys;self.detailFields=fields;
     place(root,paragraph(note,muted()),26,bottom+12,-26,54);
-    NSButton *copyButton=button(@"Copy Details",self,@selector(copyDetails:));
-    place(root,copyButton,22,-20,132,34);
+    NSButton *detailsCopyButton=button(@"Copy Details",self,@selector(copyDetails:));
+    self.detailsCopyButton=detailsCopyButton;
+    place(root,detailsCopyButton,22,-20,132,34);
     NSButton *done=button(@"Done",self,@selector(closeSheet:));
     done.keyEquivalent=@"\r"; done.bezelColor=rgb(0x007568);
     place(root,done,-22,-20,102,34);
     NSButton *esc=[NSButton buttonWithTitle:@"" target:self action:@selector(closeSheet:)];
     esc.keyEquivalent=@"\033";esc.bordered=NO;[root addSubview:esc];
     [self.window beginSheet:sheet completionHandler:^(NSModalResponse response) {
-        self.sheet=nil; self.detailsText=nil;
+        self.sheet=nil;self.detailsHeading=nil;self.detailKeys=nil;
+        self.detailFields=nil;self.detailsCopyButton=nil;self.aboutOpen=NO;
+        if(self.usbPending)[self scheduleUSBCheck:0];
     }];
 }
+// Query USB independently of the catalog. In particular, a graph can outlive its meter.
+- (void)refreshAboutUSB {
+    if(!self.aboutOpen || !self.sheet)return;
+    NSWindow *sheet=self.sheet;
+    NSUInteger revision=self.usbRevision;
+    NSInteger row=self.selection;
+    NSDictionary *selected=self.devices?
+        (row>=0 && row<(NSInteger)self.meters.count?self.meters[row]:nil):self.device;
+    NSDictionary *request=@{@"kind":@"about",@"device":selected?:@{}};
+    self.detailsCopyButton.enabled=NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        @autoreleasepool {
+            NSDictionary *reply=[[KMJob new] execute:request];
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(self.sheet!=sheet || self.finished || revision!=self.usbRevision)return;
+                NSDictionary *live=@{@"KM003C USB":reply[@"status"]?:@"Unable to check",
+                                     @"Meter serial":reply[@"serial"]?:@"—",
+                                     @"Bus / address":reply[@"route"]?:@"—"};
+                for(NSString *key in live) {
+                    NSTextField *field=self.detailFields[key];
+                    field.stringValue=live[key];
+                    field.toolTip=live[key];
+                }
+                self.detailsCopyButton.title=@"Copy Details";
+                self.detailsCopyButton.enabled=YES;
+            });
+        }
+    });
+}
 - (void)about:(id)sender {
-    if(self.job)return;
+    if(self.job || self.window.attachedSheet || self.sheet)return;
     NSString *name=self.info[@"CFBundleDisplayName"]?:@"KM003C Offline Recordings";
     NSString *version=self.info[@"CFBundleShortVersionString"]?:@"—";
     NSString *build=self.info[@"CFBundleVersion"]?:@"—";
     NSOperatingSystemVersion os=NSProcessInfo.processInfo.operatingSystemVersion;
     NSString *system=[NSString stringWithFormat:@"macOS %ld.%ld.%ld",(long)os.majorVersion,(long)os.minorVersion,(long)os.patchVersion];
     [self showSheet:name subtitle:[NSString stringWithFormat:@"Version %@   ·   Build %@",version,build]
-        rows:@[@[@"System",system],@[@"Compatibility",@"Apple Silicon and Intel"],
+        rows:@[@[@"Mac model",kmMacModel()],@[@"Processor",kmMacCPU()],@[@"System",system],
+               @[@"Compatibility",@"Apple Silicon and Intel"],
                @[@"USB library",self.info[@"KMUSBVersion"]?:@"km003c-rs"],
-               @[@"Export formats",@"Compatible CSV and raw JSON"]]
+               @[@"Export formats",@"Compatible CSV and raw JSON"],
+               @[@"KM003C USB",@"Checking…"],@[@"Meter serial",@"—"],
+               @[@"USB VID / PID",@"5FC9 / 0063"],@[@"Bus / address",@"—"]]
         note:@"Reads saved recordings locally without changing the meter. Independent software using km003c-rs by Danila Gornushko. Unaffiliated with ChargerLAB or POWER-Z."];
+    self.aboutOpen=YES;
+    [self refreshAboutUSB];
 }
 - (void)showDetails:(NSDictionary *)record {
     [self showSheet:record[@"name"] subtitle:@"Recording details"
@@ -723,9 +822,9 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
 - (void)addList:(NSView *)root top:(CGFloat)y {
     NSString *what=self.devices?@"meter":@"recording";
     NSString *count=[NSString stringWithFormat:@"%lu %@%@",(unsigned long)self.rows.count,what,self.rows.count==1?@"":@"s"];
-    place(root,text(self.devices?@"Choose a meter":(self.storage?@"Read-only catalog":@"Saved on this meter"),
+    place(root,text(self.devices?@"Choose a meter":(self.storage?@"Saved recordings":@"Saved on this meter"),
                     16,NSFontWeightSemibold,ink()),26,y,-180,23);
-    NSTextField *total=text(count,13,NSFontWeightMedium,muted());
+    NSTextField *total=text(self.storage?@"16 bytes per reading":count,13,NSFontWeightMedium,muted());
     total.alignment=NSTextAlignmentRight;
     if(!self.devices && !self.storage){
         self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
@@ -757,10 +856,11 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
         self.table.headerView=nil;
         [self addColumn:@"name" title:@"Meter" width:618];
     } else {
-        [self addColumn:@"name" title:@"Recording" width:230];
+        [self addColumn:@"name" title:@"Recording" width:self.storage?155:230];
         [self addColumn:@"readings" title:@"Readings" width:122];
         [self addColumn:@"interval" title:@"Interval" width:100];
         [self addColumn:@"duration" title:@"Duration" width:145];
+        if(self.storage)[self addColumn:@"size" title:@"Sample data" width:110];
     }
     scroll.documentView=self.table;
     self.table.dataSource=self;self.table.delegate=self;
@@ -845,7 +945,8 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     } else {
         self.rows=[self.records valueForKey:@"name"];
         self.back=self.storage?@"Back":@"Back to Devices";
-        self.actions=self.storage?@[@"Details",self.back]:(self.rows.count?@[@"Export…",@"Browse Storage",self.back]:@[self.back]);
+        self.actions=self.storage?(self.rows.count?@[@"Details",self.back]:@[self.back]):
+            (self.rows.count?@[@"Export…",@"Browse Storage",self.back]:@[@"Browse Storage",self.back]);
         NSMutableDictionary *data=[@{@"status":self.storage?@"":(self.status?:@""),
             @"savedCSV":self.savedCSV?:@"",@"records":self.records,
             @"meter":[@"POWER-Z KM003C · " stringByAppendingString:self.device[@"label"]]} mutableCopy];
@@ -884,8 +985,11 @@ static NSString *kmExportName(NSString *filename,BOOL csv) {
     if(self.devices && self.rows.count>1) detail=@"Multiple meters detected";
     if(!self.devices) detail=[[self.data[@"meter"] componentsSeparatedByString:@" · "] count]>1?
             [[self.data[@"meter"] componentsSeparatedByString:@" · "] lastObject]:@"Read-only access";
-    place(hero,text(detail,14,NSFontWeightRegular,rgb(0xc3dcd8)),22,77,-178,21);
-    place(hero,[[PZMeter alloc] initWithFrame:NSZeroRect],-22,4,136,106);
+    NSTextField *identity=text(detail,14,NSFontWeightRegular,rgb(0xc3dcd8));
+    identity.toolTip=detail;
+    place(hero,identity,22,77,self.storage?171:-178,21);
+    if(self.storage)kmStorageTotals(hero,self.storageTotals);
+    else place(hero,[[PZMeter alloc] initWithFrame:NSZeroRect],-22,4,136,106);
     if(status.length) {
         NSColor *color=success?accent():tone(0x963623,0xffbaa6);
         NSView *notice=panel(success?tone(0xd8f4ea,0x163f37):tone(0xffe6dd,0x482922),12);

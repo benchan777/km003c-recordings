@@ -226,3 +226,12 @@ Added About, storage totals, recording details and the meter serial number. Choo
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.4.0.apk`
 - SHA-256 `11adab9b068969db9462f3d282962cd0e57707f40321978c325c95ae0bccbebc`
+
+## Mac 1.9.0 · Storage totals and USB details
+
+Browse Storage shows total recordings, readings and sample data, with sizes in bytes, KB or MB. About shows the Mac model and processor, USB status, meter serial number, USB identifiers, bus and address.
+
+- Build 19 · `mac-v1.9.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.9.0.zip`
+- SHA-256 `763d6eddfb79bdb9c663c07e315cbc11ffe84eb7a6bebf708c91281433a22031`

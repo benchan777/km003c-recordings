@@ -46,6 +46,7 @@ const changed={errors:["The selected recording changed."],fresh:[next],item:next
 const reject=test(changed);assert.equal(reject.questions.length,1);assert(reject.result.cancelled);assert(!reject.files.length);
 const confirm=test({...changed,approve:true});
 assert.equal(confirm.result.index,0);assert.equal(confirm.result.records[0].interval,"5 s");
+assert.deepEqual(confirm.result.summary,{recordings:"1",readings:"4,376",size:"70.02 KB"});
 assert.equal(confirm.files[0].trim().split(",").at(-1),"21875000");
 assert.equal(test({...changed,fresh:[next,next],approve:true}).files.length,0);
 assert.equal(test({...changed,item,fresh:[item]}).files.length,1);
