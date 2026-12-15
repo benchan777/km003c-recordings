@@ -26,10 +26,25 @@ static void exercise(KMGraph *g) {
     }
 }
 int main(int argc,char **argv) {
-    assert(argc==2);
+    assert(argc==2 || argc==3);
+    if(argc==3){
+        FILE *a=fopen(argv[2],"r");assert(a);
+        char *csv=calloc(1,1000000);
+        assert(fread(csv,1,999999,a)>0);fclose(a);
+        KMGraph log=load(csv);free(csv);
+        KMScale volts=kmScale(&log,0,0,log.count-1);
+        assert(log.count==4376 && volts.low==14.666 && volts.high==14.692);
+        assert(volts.below==3 && volts.above==0);
+        assert(log.rows[kmAt(&log,1)].value[0]==0.003);
+        assert(kmScale(&log,0,4372,4375).low==0.003);
+        assert(kmScale(&log,4,0,4375).below==0);
+        kmFree(&log);
+        puts("A04 focused range, full-scale final sample and zoom on the last four readings passed.");
+    }
     FILE *f=fopen(argv[1],"r");assert(f);
     char fixture[65536]={0};assert(fread(fixture,1,sizeof(fixture)-1,f)>0);fclose(f);
     KMGraph g=load(fixture);
+    assert(kmScale(&g,2,0,g.count-1).below==0);
     assert(g.count==140 && g.rows[139].ms==695000);
     assert(kmAt(&g,0)==0 && kmAt(&g,1)==139 && kmAt(&g,.5)==69);
     assert(kmNearest(&g,14250)==3 && g.rows[3].value[1]<0);

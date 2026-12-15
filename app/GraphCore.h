@@ -141,3 +141,33 @@ static void kmStep(KMGraph *g,int direction) {
     if(fraction<0 || fraction>1)kmMove(g,g->rows[i].ms-g->span*.5);
     g->selected=i;
 }
+
+// Mirror GraphScale on Android. A small number of isolated readings may
+// dominate the scale. Keep the time range unchanged and flag those points.
+typedef struct { double low,high; int below,above; } KMScale;
+static int kmCompare(const void *a,const void *b) {
+    double x=*(const double *)a,y=*(const double *)b;
+    return (x>y)-(x<y);
+}
+static KMScale kmScale(const KMGraph *g,int column,int first,int last){
+    int n=last-first+1,end=n-1,limit=n/50;
+    double *v=malloc(n*sizeof(double));
+    if(!v) {
+        double lo=g->rows[first].value[column],hi=lo;
+        for(int i=first+1;i<=last;i++){
+            lo=fmin(lo,g->rows[i].value[column]);hi=fmax(hi,g->rows[i].value[column]);
+        }
+        return (KMScale){lo,hi,0,0};
+    }
+    for(int i=0;i<n;i++)v[i]=g->rows[first+i].value[column];
+    qsort(v,n,sizeof(*v),kmCompare);
+    double core=v[end-limit]-v[limit];
+    int a=0,b=end;
+    if(core>0)for(int i=1;i<=limit;i++){
+        if(v[i]-v[i-1]>1.5*core)a=i;
+        if(v[end-i+1]-v[end-i]>1.5*core)b=end-i;
+    }
+    if(v[b]<=v[a] || 2*(v[b]-v[a])>=v[end]-v[0]){a=0;b=end;}
+    KMScale range={v[a],v[b],a,end-b};
+    free(v);return range;
+}

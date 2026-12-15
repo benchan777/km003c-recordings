@@ -163,3 +163,12 @@ The graph focuses on small variations even when a few readings fall far outside 
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.2.0.apk`
 - SHA-256 `8fcf88747287c7a67447760096c0b52d45b689b92d366185136dc4d3d66de3e6`
+
+## Mac 1.7.0 · Smoother navigation and exports
+
+Navigation stays in one window. Exports run in the background with reading counts, time estimates and a Cancel button. Focused scaling makes small changes visible, with markers for readings outside the scale.
+
+- Build 14 · `mac-v1.7.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.7.0.zip`
+- SHA-256 `b54bdce473fbbe45fb0695f90794f512a5f628ade2969da59ee531ef827adda4`

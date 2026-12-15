@@ -116,13 +116,21 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
 @end
 
 #import "GraphView.h"
+#import "Worker.h"
 
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
-@property(nonatomic,strong) NSDictionary *request, *data, *info;
+@property(nonatomic,strong) NSDictionary *device,*data,*info;
+@property(nonatomic,strong) NSArray *meters,*entries,*records;
+@property(nonatomic,strong) NSString *status,*savedCSV;
+@property(nonatomic) NSInteger initial,formatIndex;
+@property(nonatomic,strong) KMJob *job;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) NSWindow *progressSheet;
+@property(nonatomic,strong) NSProgressIndicator *bar;
+@property(nonatomic,strong) NSTextField *phase,*percent,*countText,*timing;
+@property(nonatomic,strong) NSButton *cancelButton,*confirmButton,*refreshButton,*openButton;
 @property(nonatomic,strong) NSWindow *window, *sheet;
 @property(nonatomic,strong) NSView *catalogView;
-@property(nonatomic) NSSize catalogMinimum;
-@property(nonatomic) NSRect catalogFrame;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
 @property(nonatomic,strong) NSButton *primary;
@@ -137,61 +145,225 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     if(self.table) return self.table.selectedRow;
     return self.rows.count?0:-1;
 }
-- (void)emitAction:(NSString *)action {
-    if(self.finished) return;
-    self.finished=YES;
-    NSMutableDictionary *response=[@{@"action":action,@"index":@(self.selection)} mutableCopy];
-    if(self.format) response[@"format"]=@(self.format.indexOfSelectedItem);
-    NSData *json=[NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
-    fwrite(json.bytes,1,json.length,stdout);
-    fputc('\n',stdout);fflush(stdout);
+- (void)refreshProgress {
+    KMJob *job=self.job;
+    NSDictionary *p=job.progress;
+    NSString *question=job.question;
+    BOOL cancelling=job.cancelled;
+    self.confirmButton.hidden=(!question || cancelling);
+    self.cancelButton.enabled=!cancelling && !job.committing;
+    NSString *stage=p[@"stage"]?:@"Preparing export";
+    int done=[p[@"done"] intValue],total=[p[@"total"] intValue];
+    BOOL usb=[stage isEqual:@"Downloading over USB"];
+    BOOL measured=total>0 && (usb || [stage isEqual:@"Converting to CSV"] || [stage isEqual:@"Checking readings"]);
+    self.phase.stringValue=cancelling?@"Cancelling…":question?@"Recording changed":stage;
+    self.percent.stringValue=measured && !cancelling?[NSString stringWithFormat:@"%d%%",done*100/total]:@"";
+    BOOL animate=!measured && !question;
+    if(self.bar.indeterminate!=animate) {
+        [self.bar stopAnimation:nil];
+        self.bar.indeterminate=animate;
+        if(animate)[self.bar startAnimation:nil];
+    }
+    if(measured) self.bar.doubleValue=(double)done/total;
+    self.bar.hidden=question!=nil;
+    double now=NSProcessInfo.processInfo.systemUptime;
+    int elapsed=(int)(now-job.started);
+    NSString *time=[NSString stringWithFormat:@"%d:%02d elapsed",elapsed/60,elapsed%60];
+    double seconds=now-[p[@"start"] doubleValue];
+    if(usb && seconds>=2 && done>=total*0.03 && done<total){
+        int remaining=(int)ceil(seconds*(total-done)/done);
+        time=[time stringByAppendingFormat:@"    ·    About %d:%02d left on USB",remaining/60,remaining%60];
+    }
+    self.timing.stringValue=question?@"":time;
+    self.countText.stringValue=question?:
+        (measured?[NSString stringWithFormat:@"%@ of %@ readings",
+            [NSNumberFormatter localizedStringFromNumber:@(done) numberStyle:NSNumberFormatterDecimalStyle],
+            [NSNumberFormatter localizedStringFromNumber:@(total) numberStyle:NSNumberFormatterDecimalStyle]]:
+         job.committing?@"Writing the completed recording.":@"Keep the meter connected.");
 }
-- (void)finish:(NSString *)action {
-    [self emitAction:action];
-    [self.window orderOut:nil];
-    [NSApp stop:nil];
+- (void)cancelExport:(id)sender { [self.job cancel]; [self refreshProgress]; }
+- (void)confirmExport:(id)sender { [self.job accept]; [self refreshProgress]; }
+- (void)beginProgress:(NSURL *)file {
+    NSWindow *panel=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,482,246)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    self.progressSheet=panel;
+    panel.title=@"Export recording";panel.titleVisibility=NSWindowTitleHidden;
+    panel.titlebarAppearsTransparent=YES;panel.releasedWhenClosed=NO;panel.backgroundColor=paper();
+    NSView *root=panel.contentView;
+    place(root,text(@"EXPORT RECORDING",11,NSFontWeightBold,accent()),24,4,-24,16);
+    NSTextField *name=text(file.lastPathComponent,20,NSFontWeightSemibold,ink());
+    name.lineBreakMode=NSLineBreakByTruncatingMiddle;
+    place(root,name,23,24,-24,29);
+    self.phase=text(@"",15,NSFontWeightSemibold,ink());
+    self.percent=text(@"",15,NSFontWeightSemibold,accent());
+    self.percent.alignment=NSTextAlignmentRight;
+    place(root,self.phase,24,73,-94,22);
+    place(root,self.percent,-24,73,66,22);
+    self.bar=[[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+    self.bar.style=NSProgressIndicatorStyleBar;
+    self.bar.minValue=0;self.bar.maxValue=1;self.bar.indeterminate=YES;
+    place(root,self.bar,24,102,-24,14);
+    [self.bar startAnimation:nil];
+    self.countText=paragraph(@"",ink());
+    place(root,self.countText,24,122,-24,55);
+    self.timing=text(@"",13,NSFontWeightRegular,muted());
+    place(root,self.timing,24,156,-24,21);
+    self.cancelButton=button(@"Cancel",self,@selector(cancelExport:));
+    self.cancelButton.keyEquivalent=@"\033";
+    place(root,self.cancelButton,-22,-16,104,36);
+    self.confirmButton=button(@"Export Updated",self,@selector(confirmExport:));
+    place(root,self.confirmButton,-135,-16,161,36);
+    [self refreshProgress];
+    [self.window beginSheet:panel completionHandler:nil];
+    self.timer=[NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer){[self refreshProgress];}];
+    [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
+}
+- (void)run:(NSDictionary *)request destination:(NSURL *)file {
+    if(self.job)return;
+    self.loadTicket++;
+    KMJob *job=[KMJob new];
+    self.job=job;
+    job.destination=file;
+    if(file) [self beginProgress:file];
+    else {
+        self.primary.enabled=NO;
+        if(!self.rows.count || ![request[@"kind"] isEqual:@"devices"])
+            self.primary.title=self.rows.count?@"Reading…":@"Scanning…";
+        self.table.enabled=NO;
+        self.refreshButton.enabled=NO;
+        self.openButton.enabled=NO;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            NSDictionary *reply=[job execute:request];
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(file) {
+                    [self.timer invalidate];self.timer=nil;
+                    [self.bar stopAnimation:nil];
+                    [self.window endSheet:self.progressSheet];self.progressSheet=nil;
+                    self.bar=nil;self.countText=nil;self.phase=nil;self.timing=nil;self.percent=nil;
+                    self.cancelButton=nil;self.confirmButton=nil;
+                }
+                self.job=nil;
+                if(self.finished){[NSApp terminate:nil];return;}
+                // Returning to the cached meter page should not rebuild the same view
+                // a second time when the asynchronous scan finds no change.
+                if(!self.status.length && [reply[@"devices"] isEqual:self.meters]){
+                    self.primary.title=self.actions.firstObject;
+                    self.primary.enabled=YES;
+                    self.table.enabled=YES;
+                    self.refreshButton.enabled=YES;
+                    self.openButton.enabled=YES;
+                    [self.window makeFirstResponder:self.table?:self.primary];
+                    return;
+                }
+                NSString *error=reply[@"error"];
+                self.savedCSV=nil;self.status=nil;
+                if(error) {
+                    self.status=[NSString stringWithFormat:@"%@ failed. %@",file?@"Export":@"USB read",error];
+                    if([request[@"kind"] isEqual:@"devices"])self.meters=@[];
+                } else if(![reply[@"cancelled"] boolValue] && !job.cancelled) {
+                    if(file) {
+                        if([request[@"csv"] boolValue]) self.savedCSV=file.path;
+                        self.status=[NSString stringWithFormat:@"Saved %@ readings to %@.",
+                            [NSNumberFormatter localizedStringFromNumber:reply[@"count"] numberStyle:NSNumberFormatterDecimalStyle],
+                            file.lastPathComponent];
+                        if(reply[@"entries"]) {
+                            self.entries=reply[@"entries"]; self.records=reply[@"records"];
+                            self.initial=[reply[@"index"] integerValue];
+                        }
+                    } else if(reply[@"devices"]) {
+                        self.meters=reply[@"devices"];
+                        NSUInteger match=self.device?[self.meters indexOfObject:self.device]:NSNotFound;
+                        self.initial=match==NSNotFound?0:(NSInteger)match;
+                    } else {
+                        self.entries=reply[@"entries"]; self.records=reply[@"records"];
+                        self.devices=NO;self.initial=0;self.formatIndex=0;
+                    }
+                }
+                [self render];
+            });
+        }
+    });
+}
+- (void)saveRecording {
+    if(self.selection<0 || self.selection>=(NSInteger)self.entries.count)return;
+    self.loadTicket++;
+    self.initial=self.selection;self.formatIndex=self.format.indexOfSelectedItem;
+    BOOL csv=!self.formatIndex;
+    NSDictionary *item=self.entries[self.initial];
+    if(csv && [item[@"interval_ms"] integerValue]<=0) {
+        self.status=@"The meter did not save a valid interval. Try Raw JSON.";
+        [self render];return;
+    }
+    NSString *base=[item[@"filename"] componentsSeparatedByString:@"."].firstObject;
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"] invertedSet];
+    base=[[base componentsSeparatedByCharactersInSet:invalid] componentsJoinedByString:@""];
+    if(!base.length)base=@"recording";
+    if(base.length>48)base=[base substringToIndex:48];
+    NSSavePanel *save=NSSavePanel.savePanel;
+    save.allowedContentTypes=@[csv?UTTypeCommaSeparatedText:UTTypeJSON];
+    save.nameFieldStringValue=[base stringByAppendingString:csv?@"-converted.csv":@"-raw.json"];
+    save.message=@"Save the recording under a new filename.";
+    save.canCreateDirectories=YES;
+    NSDictionary *request=@{@"kind":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv)};
+    [save beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
+        if(response==NSModalResponseOK && save.URL && !self.finished)
+            [self run:request destination:save.URL];
+    }];
+}
+- (void)scan {
+    [self run:@{@"kind":@"devices"} destination:nil];
+}
+- (void)navigate:(NSString *)action {
+    if([action isEqual:@"Quit"]){ [NSApp terminate:nil];return; }
+    if(self.job || self.window.attachedSheet)return;
+    self.loadTicket++;
+    if([action isEqual:@"Refresh"]) { [self scan];return; }
+    if([action isEqual:@"List Recordings"]) {
+        if(self.selection<0)return;
+        self.initial=self.selection;
+        self.device=self.meters[self.selection];
+        [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
+    } else if([action isEqual:@"Export…"]) [self saveRecording];
+    else if([action isEqual:@"Back to Devices"]) {
+        self.devices=YES;self.storage=NO;self.status=nil;self.savedCSV=nil;
+        NSUInteger index=[self.meters indexOfObject:self.device];
+        self.initial=index==NSNotFound?0:(NSInteger)index;
+        [self render];
+        [self scan];
+    } else if([action isEqual:@"Back"] || [action isEqual:@"Browse Storage"]) {
+        self.initial=MAX(0,self.selection);
+        if(self.format)self.formatIndex=self.format.indexOfSelectedItem;
+        self.storage=!self.storage;
+        [self render];
+    }
 }
 - (void)closeSheet:(id)sender {
     if(self.window.attachedSheet) [self.window endSheet:self.window.attachedSheet];
 }
 - (void)onClose:(id)sender {
     if(self.window.attachedSheet) {
-        if([self.window.attachedSheet isKindOfClass:NSOpenPanel.class])
-            [(NSOpenPanel *)self.window.attachedSheet cancel:nil];
+        if(self.progressSheet) [self cancelExport:nil];
+        else if([self.window.attachedSheet isKindOfClass:NSSavePanel.class])
+            [(NSSavePanel *)self.window.attachedSheet cancel:nil];
         else [self closeSheet:nil];
     } else if(self.catalogView){
         self.loadTicket++;
-        self.window.contentMinSize=self.catalogMinimum;
         self.window.contentView=self.catalogView;
         self.catalogView=nil;
         self.window.acceptsMouseMovedEvents=NO;
         self.window.title=@"KM003C Offline Recordings";
-        if(!(self.window.styleMask & NSWindowStyleMaskFullScreen))
-            [self.window setFrame:self.catalogFrame display:YES];
         [self.window makeFirstResponder:self.table?:self.primary];
-    } else [self finish:self.back];
+    } else [self navigate:self.back];
 }
 - (void)displayGraph:(KMGraph)g name:(NSString *)name {
     if(!self.catalogView){
-        self.catalogMinimum=self.window.contentMinSize;
-        self.catalogFrame=self.window.frame;
         self.catalogView=self.window.contentView;
     }
     KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self];
     self.window.contentView=graph;
-    self.window.contentMinSize=NSMakeSize(710,580);
     self.window.title=[@"CSV Graph — " stringByAppendingString:name];
-    if(!(self.window.styleMask & NSWindowStyleMaskFullScreen)){
-        NSRect frame=self.window.frame;
-        NSRect screen=self.window.screen.visibleFrame;
-        NSRect enlarged=[self.window frameRectForContentRect:NSMakeRect(0,0,900,638)];
-        CGFloat h=MIN(NSHeight(screen),MAX(NSHeight(frame),NSHeight(enlarged)));
-        CGFloat w=MIN(NSWidth(screen),MAX(NSWidth(frame),NSWidth(enlarged)));
-        NSRect target=NSMakeRect(NSMidX(frame)-w/2,NSMidY(frame)-h/2,w,h);
-        target.origin.x=kmClamp(target.origin.x,NSMinX(screen),NSMaxX(screen)-w);
-        target.origin.y=kmClamp(target.origin.y,NSMinY(screen),NSMaxY(screen)-h);
-        [self.window setFrame:target display:YES];
-    }
     self.window.acceptsMouseMovedEvents=YES;
     [self.window makeFirstResponder:graph];
 }
@@ -229,7 +401,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     });
 }
 - (void)openCSV:(id)sender {
-    if(self.window.attachedSheet)return;
+    if(self.job || self.window.attachedSheet)return;
     self.loadTicket++;
     NSOpenPanel *open=NSOpenPanel.openPanel;
     open.canChooseDirectories=NO;open.allowsMultipleSelection=NO;
@@ -247,7 +419,9 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     [self onClose:sender];return NO;
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    [self emitAction:@"Quit"]; return NSTerminateNow;
+    self.finished=YES;
+    if(self.job){[self.job cancel]; return NSTerminateCancel;}
+    return NSTerminateNow;
 }
 - (void)onButton:(NSButton *)sender {
     NSInteger i=sender.tag;
@@ -256,7 +430,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         [self showDetails:self.data[@"records"][self.selection]];
         return;
     }
-    [self finish:self.actions[i]];
+    [self navigate:self.actions[i]];
 }
 - (void)onDoubleClick:(id)sender {
     if(self.table.clickedRow>=0 && self.primary.enabled) [self onButton:self.primary];
@@ -349,7 +523,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     return cell;
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)notice {
-    self.primary.enabled=self.selection>=0;
+    self.primary.enabled=!self.job && self.selection>=0;
 }
 - (void)addColumn:(NSString *)key title:(NSString *)title width:(CGFloat)width {
     NSTableColumn *c=[[NSTableColumn alloc] initWithIdentifier:key];
@@ -394,7 +568,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     [root layoutSubtreeIfNeeded];
     [self.table sizeToFit];
     [self.table reloadData];
-    NSInteger item=MAX(0,MIN([self.request[@"initial"] integerValue],(NSInteger)self.rows.count-1));
+    NSInteger item=MAX(0,MIN(self.initial,(NSInteger)self.rows.count-1));
     [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:item] byExtendingSelection:NO];
     [self.table scrollRowToVisible:item];
     [self.window makeFirstResponder:self.table];
@@ -404,6 +578,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     for(NSInteger i=(NSInteger)self.actions.count-1;i>0;i--) {
         NSButton *b=button(self.actions[i],self,@selector(onButton:));
         b.tag=i;
+        if([b.title isEqual:@"Refresh"])self.refreshButton=b;
         if([self.actions[i] isEqual:self.back]) b.keyEquivalent=@"\033";
         CGFloat width=MAX(86,b.intrinsicContentSize.width+8);
         place(root,b,left,-20,width,36);
@@ -425,11 +600,7 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     }
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)notice {
-    NSString *resources=[self.request[@"icon"] stringByDeletingLastPathComponent];
-    NSString *path=[[resources stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Info.plist"];
-    self.info=[NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:path] error:NULL]?:NSBundle.mainBundle.infoDictionary;
-    NSImage *icon=[[NSImage alloc] initWithContentsOfFile:self.request[@"icon"]];
-    if(icon) NSApp.applicationIconImage=icon;
+    self.info=NSBundle.mainBundle.infoDictionary;
     NSMenu *main=[[NSMenu alloc] init];
     NSMenuItem *item=[[NSMenuItem alloc] init];
     [main addItem:item];
@@ -446,31 +617,55 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     NSApp.mainMenu=main;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notice {
-    self.data=self.request[@"presentation"];
-    self.rows=self.request[@"rows"];self.actions=self.request[@"buttons"];self.back=self.request[@"back"];
-    self.devices=[self.request[@"heading"] isEqual:@"Power-Z Meters"];
-    self.storage=[self.request[@"heading"] isEqual:@"Meter Storage"];
+    NSWindowStyleMask mask=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
+    self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638) styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+    self.window.title=@"KM003C Offline Recordings";
+    self.window.titlebarAppearsTransparent=YES;self.window.titleVisibility=NSWindowTitleHidden;
+    self.window.contentMinSize=NSMakeSize(710,580);
+    self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
+    self.window.delegate=self;self.window.releasedWhenClosed=NO;
+    self.window.backgroundColor=paper();
+    [self.window center];
+    [self.window setFrameAutosaveName:@"PZ.Main.17"];
+    self.meters=@[];self.devices=YES;
+    [self render];
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self scan];
+}
+- (void)render {
+    self.table.delegate=nil;self.table.dataSource=nil;
+    self.table=nil;self.format=nil;self.refreshButton=nil;
+    self.window.contentView=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
+    if(self.devices) {
+        self.rows=[self.meters valueForKey:@"label"];
+        self.back=@"Quit";
+        self.actions=self.rows.count?@[@"List Recordings",@"Refresh",self.back]:@[@"Refresh",self.back];
+        self.data=@{@"status":self.status?:@"",@"devices":self.rows};
+    } else {
+        self.rows=[self.records valueForKey:@"name"];
+        self.back=self.storage?@"Back":@"Back to Devices";
+        self.actions=self.storage?@[@"Details",self.back]:(self.rows.count?@[@"Export…",@"Browse Storage",self.back]:@[self.back]);
+        NSMutableDictionary *data=[@{@"status":self.storage?@"":(self.status?:@""),
+            @"savedCSV":self.savedCSV?:@"",@"records":self.records,
+            @"meter":[@"POWER-Z KM003C · " stringByAppendingString:self.device[@"label"]]} mutableCopy];
+        if(!self.storage && self.rows.count) {
+            data[@"formats"]=@[@"Compatible CSV",@"Raw JSON"];
+            data[@"format"]=@(self.formatIndex);
+        }
+        self.data=data;
+    }
     BOOL list=self.devices?self.rows.count>1:self.rows.count>0;
     BOOL connected=!self.devices||self.rows.count>0;
     NSString *status=self.data[@"status"];
     BOOL success=[status hasPrefix:@"Saved "];
     CGFloat banner=status.length?(success?58:98):0;
-    CGFloat height=(list?568:396)+banner;
-    NSWindowStyleMask mask=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
-    self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,764,height) styleMask:mask backing:NSBackingStoreBuffered defer:NO];
-    self.window.title=@"KM003C Offline Recordings";
-    self.window.titlebarAppearsTransparent=YES;self.window.titleVisibility=NSWindowTitleHidden;
-    self.window.contentMinSize=NSMakeSize(710,(list?460:388)+banner);
-    self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
-    self.window.delegate=self;self.window.releasedWhenClosed=NO;
-    self.window.backgroundColor=paper();
-    [self.window center];
-    if(list && !self.devices) [self.window setFrameAutosaveName:@"PZ.Recordings.15"];
     NSView *root=self.window.contentView;
     place(root,text(@"POWER-Z",11,NSFontWeightBold,accent()),26,3,200,16);
     NSString *title=self.devices?@"USB meters":(self.storage?@"Meter storage":@"Recordings");
     place(root,text(title,27,NSFontWeightBold,ink()),25,20,-285,36);
     NSButton *open=button(@" Open CSV…",self,@selector(openCSV:));
+    self.openButton=open;
     open.image=symbol(@"chart.xyaxis.line",14);
     open.imagePosition=NSImageLeft;open.toolTip=@"Open a CSV graph (⌘O)";
     place(root,open,-128,15,142,35);
@@ -515,34 +710,17 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
         place(box,text(headline,17,NSFontWeightSemibold,ink()),74,22,-22,24);
         place(box,paragraph(body,muted()),74,53,-32,50);
     }
-    [self.window makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
+    if(!list)[self.window makeFirstResponder:self.primary];
 }
 @end
 
-int main(int argc,const char *argv[]){
+int main(void){
     @autoreleasepool {
-        if(argc!=2) return 2;
-        NSString *path=[[NSFileManager defaultManager] stringWithFileSystemRepresentation:argv[1] length:strlen(argv[1])];
-        NSData *data=[NSData dataWithContentsOfFile:path];
-        if(!data||data.length>8*1024*1024) return 2;
-        id request=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-        if(![request isKindOfClass:[NSDictionary class]]) return 2;
-        for(NSString *k in @[@"heading",@"detail",@"label",@"back",@"icon"])
-            if(![request[k] isKindOfClass:[NSString class]]) return 2;
-        for(NSString *k in @[@"rows",@"buttons"]){
-            if(![request[k] isKindOfClass:[NSArray class]]) return 2;
-            for(id v in request[k]) if(![v isKindOfClass:[NSString class]])return 2;
-        }
-        if([request[@"buttons"] count]<1||[request[@"buttons"] count]>4||[request[@"rows"] count]>10000)return 2;
-        if(![request[@"initial"] isKindOfClass:[NSNumber class]])return 2;
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        PZPicker *controller=[[PZPicker alloc] init];
-        controller.request=request;
+        __attribute__((objc_precise_lifetime)) PZPicker *controller=[[PZPicker alloc] init];
         NSApp.delegate=controller;
         [NSApp run];
-        [controller emitAction:request[@"back"]];
         return 0;
     }
 }

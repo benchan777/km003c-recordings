@@ -55,6 +55,10 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     NSSize _cacheSize;
     double _low,_high;
     NSGradient *_wash;
+    NSButton *_rangeButton;
+    BOOL _fullRange;
+    KMScale _scale;
+    NSBezierPath *_markers;
 }
 - (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner;
 @end
@@ -83,6 +87,8 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
         _previous.toolTip=@"Previous sample (←)";_next.toolTip=@"Next sample (→)";
         _previous.accessibilityLabel=_previous.toolTip;_next.accessibilityLabel=_next.toolTip;
         place(self,_previous,35,-204,45,32);place(self,_next,-35,-204,45,32);
+        _rangeButton=button(@"Full Range",self,@selector(toggleRange:));
+        place(self,_rangeButton,-228,79,125,33);
         int order[]={2,1,0,4,5,3};
         for(int row=0;row<2;row++){
             NSStackView *stack=[[NSStackView alloc] initWithFrame:NSZeroRect];
@@ -115,7 +121,12 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     return NSMakeRect(98,140,MAX(1,NSWidth(self.bounds)-146),MAX(1,NSHeight(self.bounds)-420));
 }
 - (void)refresh:(BOOL)redraw {
-    if(redraw){_trace=nil;_area=nil;}
+    if(redraw){
+        _trace=nil;_area=nil;
+        _scale=kmScale(&_g,_metric,kmAt(&_g,0),kmAt(&_g,1));
+        _rangeButton.hidden=!(_scale.below+_scale.above);
+        _rangeButton.title=_fullRange?@"Focus Scale":@"Full Range";
+    }
     _previous.enabled=_g.selected>0;
     _next.enabled=_g.selected+1<_g.count;
     _plus.enabled=_g.span>_g.minSpan;
@@ -130,7 +141,10 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     }
     self.needsDisplay=YES;
 }
-- (void)metric:(NSButton *)b { _metric=(int)b.tag;[self refresh:YES];[self.window makeFirstResponder:self]; }
+- (void)toggleRange:(id)sender {
+    _fullRange=!_fullRange;[self refresh:YES];[self.window makeFirstResponder:self];
+}
+- (void)metric:(NSButton *)b { _fullRange=NO;_metric=(int)b.tag;[self refresh:YES];[self.window makeFirstResponder:self]; }
 - (void)previous:(id)sender { kmStep(&_g,-1);[self refresh:NO]; }
 - (void)next:(id)sender { kmStep(&_g,1);[self refresh:NO]; }
 - (void)zoomIn:(id)sender { kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES]; }
@@ -196,7 +210,7 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
 }
 - (NSPoint)point:(int)i rect:(NSRect)r {
     double y=(_high-_g.rows[i].value[_metric])/(_high-_low);
-    return NSMakePoint(r.origin.x+kmFraction(&_g,i)*r.size.width,r.origin.y+y*r.size.height);
+    return NSMakePoint(r.origin.x+kmFraction(&_g,i)*r.size.width,r.origin.y+kmClamp(y,0,1)*r.size.height);
 }
 // Rebuild only on a zoom, resize or metric change. Preserve min and max
 // samples per screen column so that very short peaks remain visible.
@@ -208,8 +222,26 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
         double v=_g.rows[i].value[_metric];
         _low=fmin(v,_low);_high=fmax(v,_high);
     }
+    if(!_fullRange){_low=_scale.low;_high=_scale.high;}
     double pad=_high==_low?fmax(.001,fabs(_high)*.05):(_high-_low)*.075;
     _low-=pad;_high+=pad;
+    _markers=[NSBezierPath bezierPath];
+    if(!_fullRange && (_scale.below+_scale.above)){
+        double previousX=-100;
+        int previousSide=0;
+        for(int i=first;i<=last;i++){
+            double v=_g.rows[i].value[_metric];
+            if(v>=_low && v<=_high)continue;
+            NSPoint pt=[self point:i rect:r];
+            int sign=v<_low?1:-1;
+            if(sign==previousSide && pt.x-previousX<8)continue;
+            [_markers moveToPoint:NSMakePoint(pt.x-4,pt.y+sign*3)];
+            [_markers lineToPoint:NSMakePoint(pt.x+4,pt.y+sign*3)];
+            [_markers lineToPoint:NSMakePoint(pt.x,pt.y+sign*11)];
+            [_markers closePath];
+            previousX=pt.x;previousSide=sign;
+        }
+    }
     _trace=[NSBezierPath bezierPath];
     _trace.lineJoinStyle=NSLineJoinStyleRound;_trace.lineWidth=1.8;
     [_trace moveToPoint:[self point:first rect:r]];
@@ -240,7 +272,12 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     if(!_trace || !NSEqualSizes(_cacheSize,self.bounds.size))[self buildTrace:r];
     fill(NSMakeRect(20,65,w-40,h-255),19,rgb(0x103336));
     KMRow cursor=_g.rows[_g.selected];
-    graphLabel(kmNames[_metric],41,78,185,13,NSFontWeightMedium,pale(),NSTextAlignmentLeft);
+    NSString *title=kmNames[_metric];
+    if(!_fullRange && (_scale.below+_scale.above)){
+        NSString *which=(_scale.above&&_scale.below)?@"off":(_scale.below?@"below":@"above");
+        title=[title stringByAppendingFormat:@"    ·    %d %@ scale",_scale.below+_scale.above,which];
+    }
+    graphLabel(title,41,78,w-407,13,NSFontWeightMedium,(!_fullRange && (_scale.below+_scale.above))?amber():pale(),NSTextAlignmentLeft);
     graphLabel(_cards[_metric].reading,40,96,w-300,22,NSFontWeightSemibold,mint(),NSTextAlignmentLeft);
     double range=_high-_low;
     double decade=pow(10,floor(log10(range/4)));
@@ -256,7 +293,7 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
         if(v>_high)break;
         CGFloat y=r.origin.y+(_high-v)/range*r.size.height;
         graphLine(NSMakePoint(NSMinX(r),y),NSMakePoint(NSMaxX(r),y),grid,1);
-        graphLabel([NSString stringWithFormat:@"%.7g",v==0?0:v],25,y-7,64,11,NSFontWeightRegular,pale(),NSTextAlignmentRight);
+        graphLabel([NSString stringWithFormat:@"%.9g",v==0?0:v],25,y-7,64,11,NSFontWeightRegular,pale(),NSTextAlignmentRight);
     }
     int intervals=_g.span<2?1:(r.size.width>=660 && _g.span>=4?4:2);
     if(_g.count==1)intervals=0;
@@ -270,6 +307,7 @@ static void graphLine(NSPoint a,NSPoint b,NSColor *c,CGFloat width) {
     }
     if(_area.bounds.size.width>0)[_wash drawInBezierPath:_area angle:90];
     [mint() setStroke];[_trace stroke];
+    [amber() setFill];[_markers fill];
     NSPoint dot=[self point:_g.selected rect:r];
     graphLine(NSMakePoint(dot.x,NSMinY(r)-5),NSMakePoint(dot.x,NSMaxY(r)),amber(),1.4);
     fill(NSMakeRect(dot.x-11,dot.y-11,22,22),11,[amber() colorWithAlphaComponent:.23]);
