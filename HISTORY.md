@@ -64,3 +64,12 @@ Added scrollable tables and resizable windows. If the meter reorders recordings,
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.4.zip`
 - SHA-256 `ddf269b3261e6f2bf6143ef3acbd100848f6581f522c3cb5feb53523b0dbcfb8`
+
+## Mac 1.4.1 · Fewer clicks after export
+
+After saving, the app returns to the recording list and shows the filename and reading count there.
+
+- Build 8 · `mac-v1.4.1`
+- Handoff source · original USB helper checkout unavailable
+- `KM003C-Offline-Recordings-Mac-v1.4.1.zip`
+- SHA-256 `566981f23bfdf2bbe4cda677a84e87daa6f88c3c555007a51cc253d0ce11bbd0`

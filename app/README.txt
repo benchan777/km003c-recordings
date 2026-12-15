@@ -50,3 +50,7 @@ Mac windows with close, minimize, and fullscreen controls. Refresh, export,
 and storage are separate buttons. When the meter reorders its catalog, export
 refreshes it and finds the selected file by name. If its metadata changed,
 the app asks before exporting the newer snapshot.
+
+Version 1.4.1 returns directly to Saved Recordings after an export.
+The window shows the saved filename and reading count inline instead of
+opening a separate confirmation dialog. No click is required.

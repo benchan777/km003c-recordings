@@ -402,7 +402,7 @@ function run(argv) {
                 const recordings = entries.map((item, i) =>
                     (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+item.interval_ms+" ms");
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
-                let savedIndex=0;
+                let savedIndex=0, exportStatus="";
                 while (true) {
                     if (!recordings.length) {
                         const empty=picker("Saved Recordings",meterLabel+" has no saved recordings.",
@@ -411,10 +411,12 @@ function run(argv) {
                         else break;
                         continue;
                     }
-                    const choice=picker("Saved Recordings",meterLabel+"\n"+recordings.length+
-                        " recordings. Choose one to export, or browse the meter’s read-only catalog.",
+                    const detail=exportStatus || (recordings.length+
+                        " recordings. Choose one to export, or browse the meter’s read-only catalog.");
+                    const choice=picker("Saved Recordings",meterLabel+"\n"+detail,
                         "Recording",recordings,savedIndex,["Export…","Browse Storage","Back to Devices"],"Back to Devices");
                     if (choice.action==="Back to Devices") break;
+                    exportStatus="";
                     savedIndex=Math.max(0,choice.index);
                     if (choice.action==="Browse Storage") {storage(entries,meterLabel);continue;}
                     const index=choice.index, item=entries[index];
@@ -436,8 +438,14 @@ function run(argv) {
                     try { destination = ui.chooseFileName({withPrompt:"Save the downloaded recording", defaultName:name}).toString(); }
                     catch (error) { if (error.errorNumber === -128) continue; throw error; }
                     const saved = read(device, item, index, format, destination, override);
-                    if (saved) ask("Saved "+saved.count+" readings to "+destination+
-                        (saved.ms===null?".":" using "+saved.ms/1000+" s per reading."), ["OK"], "OK");
+                    // Avoid a second modal dialog after closing the progress panel.
+                    // Return directly to the native recordings window with a status line.
+                    if (saved) {
+                        const basename=String(destination).split("/").pop() || name;
+                        const file=basename.length>56 ? basename.slice(0,40)+"…"+basename.slice(-13) : basename;
+                        exportStatus="Saved "+saved.count.toLocaleString("en-US")+" readings to "+file+
+                            (saved.ms===null?".":" ("+saved.ms/1000+" s per reading).");
+                    }
                 }
             } catch (error) {
                 if (error.errorNumber !== -128)
