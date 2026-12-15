@@ -1,0 +1,29 @@
+[package]
+name = "km003c-egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Graphical monitor for the ChargerLAB POWER-Z KM003C"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "km003c-egui"
+path = "src/main.rs"
+
+[dependencies]
+km003c-lib = { workspace = true, features = ["usbpd"] }
+eframe = "0.36.2"
+egui_plot = "0.37.0"
+polars = { version = "0.55.1", default-features = false, features = ["csv", "parquet"] }
+rfd = "0.17.2"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+nusb = { version = "0.2.7", features = ["tokio"] }
+futures-util = "0.3.34"
+
+[dev-dependencies]
+hex = "0.4.3"
