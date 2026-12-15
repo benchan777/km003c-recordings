@@ -411,7 +411,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSSavePanel *panel=NSSavePanel.savePanel;
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText];
     panel.nameFieldStringValue=kmExportName(graph.recordingName,YES);
-    panel.message=@"Save the standard CSV with meter totals and any detected Wh resets corrected.";
+    panel.message=@"Save CSV with Wh and Ah counted in both directions. Abrupt counter jumps are excluded.";
     panel.canCreateDirectories=YES;
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         if(response!=NSModalResponseOK || !panel.URL || self.finished)return;
@@ -899,7 +899,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
         self.graphButton.image=symbol(@"chart.xyaxis.line",14);
         self.graphButton.imagePosition=NSImageLeft;
-        self.graphButton.toolTip=@"Preview the CSV with likely Wh resets corrected (⌘G)";
+        self.graphButton.toolTip=@"Preview the CSV with Wh and Ah corrections (⌘G)";
         self.graphButton.keyEquivalent=@"g";
         self.graphButton.keyEquivalentModifierMask=NSEventModifierFlagCommand;
         self.rawGraphButton=button(@"Raw Graph",self,@selector(viewRecording:));
@@ -966,7 +966,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         [self.format addItemsWithTitles:self.data[@"formats"]];
         [self.format selectItemAtIndex:[self.data[@"format"] integerValue]];
         self.format.accessibilityLabel=@"Export format";
-        self.format.toolTip=@"CSV shows positive values and corrects likely Wh resets. Raw JSON keeps the original signs.";
+        self.format.toolTip=@"CSV counts Wh and Ah in both directions and skips abrupt counter jumps. Raw JSON keeps the original signs.";
         place(root,self.format,-right-30,-20,168,36);
     }
 }

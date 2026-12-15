@@ -117,7 +117,7 @@
         if(!_graph.resets)return @"Not enough memory to prepare this graph.";
         for(NSNumber *number in resets){
             int i=number.intValue;
-            if(i<1 || i>=_graph.count-1)return @"Invalid reset position.";
+            if(i<1 || i>=_graph.count)return @"Invalid reset position.";
             _graph.resets[_graph.resetCount++]=i;
         }
     }

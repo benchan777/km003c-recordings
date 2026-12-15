@@ -109,7 +109,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         _g=graph;_rawMeter=graph.rawMeter;
         _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:@"KMGraphVisible"]&KM_ALL;
         if(!_shown)_shown=KM_DEFAULT;
-        if(_g.resetCount)_shown|=1u<<4;
+        if(_g.resetCount)_shown|=(1u<<4)|(1u<<5);
         self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         NSButton *back=button(@"Back",owner,@selector(onClose:));
         back.keyEquivalent=@"\033";
@@ -118,10 +118,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
         place(self,file,112,14,_g.resetCount?-481:(source?-291:-157),26);
         if(_g.resetCount){
-            NSString *label=[NSString stringWithFormat:@"%@ Wh · %d reset%@ ↗",_rawMeter?@"Original":@"Adjusted",
+            NSString *label=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
                              _g.resetCount,_g.resetCount==1?@"":@"s"];
             NSButton *jump=button(label,self,@selector(jumpReset:));
-            jump.toolTip=@"Jump to each likely Wh reset. Raw Graph shows the original drop. CSV carries the previous total forward.";
+            jump.toolTip=@"Jump to each counter break or reversal. Raw Graph shows the meter readings. CSV counts Wh and Ah in both directions.";
             place(self,jump,-285,9,190,35);
         }
         if(source){
@@ -199,7 +199,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_g.resetCount)return;
     int i=_g.resets[_resetCursor];
     _resetCursor=(_resetCursor+1)%_g.resetCount;
-    _shown|=1u<<4;
+    _shown|=(1u<<4)|(1u<<5);
     kmMove(&_g,_g.rows[i].ms-_g.span*.5);
     _g.selected=i;
     if(!_fullRange)[self toggleRange:sender];

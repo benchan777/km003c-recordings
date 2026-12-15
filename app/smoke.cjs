@@ -66,8 +66,8 @@ const mixedCsv=test(mixed).files[0];
 assert.deepEqual(mixedCsv.trim().split("\r\n").slice(1),[
     "9,0,0,0,0.005671,0.000478,0",
     "9,2,18,4.5,0.011247,0.000949,1000",
-    "9,1,9,9,0.000456,0.000123,2000",
-    "9,1,9,9,0.000000,0.000000,3000"
+    "9,1,9,9,0.022950,0.002021,2000",
+    "9,1,9,9,0.023194,0.002465,3000"
 ]);
 assert.equal(test({...mixed,job:{item:mixedItem,kind:"graph"}}).graphs[0],mixedCsv);
 for(const bad of [{energy_uwh:undefined},{charge_uah:"5"},{energy_uwh:2147483648}]) {
@@ -176,7 +176,17 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
     log.metadata.final_energy_uwh=-2210100;
     assert.equal(convert(log),saved);
     for(const curve of [[100,90,110],[100,0,101],[100,0,1,102],[100,200,0],[100,80,0,5]]){
-        assert.equal(c.energyResets(curve.map(energy_uwh=>({energy_uwh}))).length,0);
+        assert.equal(c.counterTrack(curve).events.length,0);
     }
     console.log("Raw graph bypass, lazy save, multiple Wh resets, summary handling and dip rejection passed.");
+}
+{
+    const c=vm.createContext({});
+    vm.runInContext(code,c);
+    const track=c.counterTrack([-1847388,-1851643,1455571,1456996,1458387,1458177,1457977],1457877);
+    assert.deepEqual([...track.events],[2,5]);
+    assert.deepEqual([...track.values],[1847388,1851643,1851643,1853068,1854459,1854669,1854969]);
+    assert.deepEqual([...c.counterTrack([6730,2840,-1372,-5266]).values],[6730,10620,14832,18726]);
+    assert.deepEqual([...c.counterTrack([100,0,1,102]).values],[100,100,100,102]);
+    console.log("Signed reversals, zero crossings, brief dropouts and counter jumps passed.");
 }

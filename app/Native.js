@@ -15,38 +15,60 @@ function number(x, label) {
 function meterInteger(x) {
     return Number.isInteger(x) && x >= -2147483648 && x <= 2147483647;
 }
-// Each counter is a signed count of µWh or µAh. The summary may include
-// activity after the final sample. Zero is a valid summary for either field.
-function counterText(sample, summary) {
-    const count = meterInteger(summary) ? summary : sample;
-    if (!meterInteger(count)) throw Error("The recording is missing a valid energy or capacity counter.");
-    return (Math.abs(count) / 1000000).toFixed(6);
-}
-// Same integer µWh rules as Android Samples. Ignore ordinary dips,
-// direction reversals, immediate rebounds and an unconfirmed final drop.
-function energyResets(samples) {
-    const resets=[];
-    for(let i=1;i+1<samples.length;i++){
-        const before=samples[i-1].energy_uwh, after=samples[i].energy_uwh;
-        const prior=Math.abs(before), now=Math.abs(after), next=Math.abs(samples[i+1].energy_uwh);
-        if(before*after>=0 && prior>=10 && (i===1 || prior>=Math.abs(samples[i-2].energy_uwh)) &&
-           now*100<=prior*15 && next>=now && next*2<=prior &&
-           (i+2>=samples.length || Math.abs(samples[i+2].energy_uwh)*5<prior*4)) resets.push(i);
+// CounterTrack on Android uses the same signed integer micro-units. Take
+// magnitudes after subtraction so a direction change or crossing zero
+// contributes once. Keep original samples and metadata untouched.
+function counterTrack(raw, summary) {
+    if(!raw.every(meterInteger))throw Error("The recording is missing a valid energy or capacity counter.");
+    const values=[Math.abs(raw[0])], events=[];
+    const last=raw.length-1;
+    let adjusted=false;
+    for(let i=1;i<=last;i++) {
+        const before=raw[i-1], current=raw[i];
+        const prior=Math.abs(before), now=Math.abs(current), step=Math.abs(current-before);
+        const left=i>1?Math.abs(before-raw[i-2]):0;
+        const right=i<last?Math.abs(raw[i+1]-current):0;
+        const changedSign=before*current<0, descending=now<prior;
+        const approachingZero=i>1 && prior<Math.abs(raw[i-2]);
+        const nearZero=!changedSign && prior>=10 && !approachingZero && now*100<=prior*15;
+        // Bridge a brief loss of readings that rebounds to the old level.
+        let rebound=0;
+        if(nearZero)for(let j=i+1;j<=Math.min(last,i+2);j++){
+            if(before*raw[j]>0 && Math.abs(raw[j])*5>=prior*4){rebound=j;break;}
+        }
+        if(rebound){
+            for(let j=i;j<rebound;j++)values[j]=values[i-1];
+            values[rebound]=values[i-1]+Math.abs(raw[rebound]-before);
+            adjusted=true;
+            i=rebound;
+            continue;
+        }
+        const reset=nearZero && i<last && Math.abs(raw[i+1])>=now && Math.abs(raw[i+1])*2<=prior;
+        // Exclude a discontinuity only if it dwarfs both neighboring steps.
+        const jump=(changedSign || descending) && step>8*Math.max(10,left,right);
+        const increment=reset?now:(jump || (nearZero && i===last))?0:step;
+        if(reset || jump || (descending && !approachingZero && i<last &&
+            Math.abs(raw[i+1])<now && now>0 && Math.abs(raw[i+1])>0))events.push(i);
+        values[i]=values[i-1]+increment;
+        if(values[i]!==now)adjusted=true;
     }
-    return resets;
-}
-function energyText(sample, summary, carry) {
-    if(!carry)return counterText(sample,summary);
-    if(!meterInteger(sample))throw Error("Invalid energy counter.");
-    const raw=Math.abs(sample);
-    let value=carry+raw;
     if(meterInteger(summary)){
-        const end=Math.abs(summary);
-        // A whole-recording total already includes the carry.
-        if(end>=value)value=end;
-        else if(end>=raw && (end-raw)*2<carry)value=carry+end;
+        const end=Math.abs(summary), total=values[last];
+        if(!last || (!adjusted && end>=values[last-1]))values[last]=end;
+        else if(adjusted){
+            const tail=Math.abs(summary-raw[last]);
+            const lastStep=last?Math.abs(raw[last]-raw[last-1]):0;
+            if(end>=total && total>Math.abs(raw[last]))values[last]=end;
+            else if(tail<=8*Math.max(10,lastStep) && (end || !raw[last]))values[last]=total+tail;
+        }
     }
-    return (value/1000000).toFixed(6);
+    return {values,events};
+}
+function counterTracks(log) {
+    const energy=counterTrack(log.samples.map(r=>r.energy_uwh),log.metadata.final_energy_uwh);
+    const charge=counterTrack(log.samples.map(r=>r.charge_uah),log.metadata.final_charge_uah);
+    const events=Array.from(new Set(energy.events.concat(charge.events))).sort((a,b)=>a-b);
+    return {energy:energy.values,charge:charge.values,events};
 }
 function makeCsv(log, update, detected) {
     const meta = log.metadata;
@@ -54,20 +76,14 @@ function makeCsv(log, update, detected) {
     if (!Number.isInteger(ms) || ms <= 0) throw Error("The meter did not save a valid interval. Try Raw JSON.");
     if (!Array.isArray(log.samples) || log.samples.length !== meta.sample_count || !log.samples.length)
         throw Error("The downloaded recording was empty or incomplete.");
-    const resets = detected || energyResets(log.samples);
-    let carry=0, segment=0;
+    const tracks=detected || counterTracks(log);
     const csv = [header];
-    const last = log.samples.length - 1;
     log.samples.forEach((r, i) => {
         if (r.index !== i) throw Error("The recording has a missing or out-of-order reading.");
         const v = number(r.voltage_uv, "voltage") / 1000000;
         const a = number(r.current_ua, "current") / 1000000;
-        if (resets[segment] === i) {
-            carry += Math.abs(log.samples[i-1].energy_uwh);
-            segment++;
-        }
-        const wh = energyText(r.energy_uwh, i === last ? meta.final_energy_uwh : undefined, carry);
-        const ah = counterText(r.charge_uah, i === last ? meta.final_charge_uah : undefined);
+        const wh = (tracks.energy[i]/1000000).toFixed(6);
+        const ah = (tracks.charge[i]/1000000).toFixed(6);
         const vd = Number(Math.abs(v).toFixed(3)), ad = Number(Math.abs(a).toFixed(3));
         csv.push([plain(vd), plain(ad), compact(vd * ad), ad ? compact(vd / ad) : "0",
                   wh, ah, i * ms].join(","));
@@ -231,16 +247,16 @@ function download(job) {
            parsed.samples.length!==current.sample_count || !parsed.samples.length)
             throw Error("The recording changed or the transfer was incomplete.");
         let text=original;
-        const resets=graph?energyResets(parsed.samples):undefined;
+        const tracks=graph?counterTracks(parsed):undefined;
         if(rawGraph)validateRaw(parsed);
         else if(csv){
             kmStage("Converting to CSV",0,current.sample_count);
             text=makeCsv(parsed,(n,total)=>{
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
-            },resets);
+            },tracks);
         }
         else if(!reviewRaw(parsed))return {cancelled:true};
-        const issue=rawGraph?kmRawGraph(original,resets):graph?kmGraph(text,resets):kmSave(text);
+        const issue=rawGraph?kmRawGraph(original,tracks.events):graph?kmGraph(text,tracks.events):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};
         return updated?Object.assign(result,catalogInfo(updated)):result;

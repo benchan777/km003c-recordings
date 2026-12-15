@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.14.1", @32, @"Energy and charge in both directions",
+          @"View Graph and CSV add the magnitude of signed Wh and Ah changes, even through zero. Abrupt jumps are skipped. Click the change button to inspect each break or reversal. Raw Graph and raw JSON stay unchanged."],
         @[@"1.14.0", @31, @"Raw graphs and Wh recovery",
           @"Raw Graph reads stored samples directly. View Graph previews the CSV. Click the Wh reset button to inspect each likely restart. CSV carries the last saved Wh forward across resets. Energy used during gaps is unknown. This release requires Apple Silicon."],
         @[@"1.13.1", @30, @"Visible time range",

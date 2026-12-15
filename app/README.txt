@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 1.14.0
+KM003C Offline Recordings for Mac 1.14.1
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -9,8 +9,8 @@ KM003C Offline Recordings for Mac 1.14.0
    save it. Choose Back to Devices to switch back to the meter picker.
 
 Choose Raw Graph to inspect the stored samples including any Wh drops.
-View Graph previews the exported CSV. Click the Wh reset button to visit
-each likely restart. Save CSV from either view and open the file to verify
+View Graph previews the exported CSV. Click the change button to visit
+each likely counter break or reversal. Save CSV from either view and open the file to verify
 the result. Opening an existing CSV does not apply further corrections. Hover for exact values
 or press the left and right arrow keys to move one sample at a time.
 Saving from the raw view converts those same samples without another download.
@@ -22,9 +22,12 @@ helper installation. The app only lists and reads stored measurements. It
 does not write settings, erase recordings, flash firmware, or send your data
 to a server. Raw JSON preserves the original signed device counters. Compatible
 CSV and both graphs use positive magnitudes. Raw Graph keeps the last sample.
-CSV uses available meter summary totals. After a likely energy reset, CSV
-carries the previous segment’s Wh forward. Energy during gaps is unknown.
-Capacity is unchanged by this correction.
+CSV adds the magnitude of each signed change in Wh and Ah, counting both
+directions even when the counter crosses zero. A likely restart adds the
+new segment to the previous total. An abrupt counter jump without a known
+baseline contributes zero for that interval. The final row includes the
+meter summary when consistent with the recording. Changes to the counters
+between stored readings cannot always be recovered.
 
 This build requires Apple Silicon and macOS 12 or later. It was
 cross-built and is not Apple-notarized. Apple explains first-launch checks at:

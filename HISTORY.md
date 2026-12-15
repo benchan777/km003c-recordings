@@ -415,3 +415,12 @@ Raw graph reads the stored samples directly. Use View graph to preview the CSV. 
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.9.0.apk`
 - SHA-256 `bf14b362c25e22dbccd555c6c3c956c08e978e665ac316f89f4e2fe0d23abae9`
+
+## Mac 1.14.1 · Energy and charge in both directions
+
+View Graph and CSV add the magnitude of signed Wh and Ah changes, even through zero. Abrupt jumps are skipped. Click the change button to inspect each break or reversal. Raw Graph and raw JSON stay unchanged.
+
+- Build 32 · `mac-v1.14.1`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.14.1.zip`
+- SHA-256 `d2aa353f2fe9d7350132bf95f892ed6566e8acdbf8c6334eb45e1a425b924082`
