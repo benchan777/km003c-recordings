@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.0.2", @39, @"Counter dropout recovery",
+          @"Graphs and CSV bridge prolonged zero readings when the previous counter level returns. Jump to a flagged sample to compare uncertain Wh/Ah corrections with the original readings."],
         @[@"2.0.1", @38, @"Compact toolbar",
           @"Smaller toolbar icons and tighter spacing leave more room for readings. On macOS 26 and later, the graph background extends beneath the native Liquid Glass toolbar."],
         @[@"2.0.0", @37, @"Liquid Glass and graph comparison",

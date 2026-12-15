@@ -149,10 +149,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
             place(self,file,47,13,-18,24);
         }
         if(_g.resetCount){
-            NSString *label=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
-                             _g.resetCount,_g.resetCount==1?@"":@"s"];
-            NSButton *jump=_jump=button(label,self,@selector(jumpReset:));
-            jump.toolTip=@"Jump to each counter break or reversal. Raw Graph shows the meter readings. CSV counts Wh and Ah in both directions.";
+            NSButton *jump=_jump=button(@"",self,@selector(jumpReset:));
             place(self,jump,-152,8,190,35);
         }
         if(source){
@@ -220,8 +217,6 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     graph.start=_g.start;graph.span=_g.span;graph.selected=_g.selected;
     kmFree(&_g);_g=graph;_sourceData=data;_rawMeter=graph.rawMeter;
     _mode.selectedSegment=_rawMeter?1:0;
-    _jump.title=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
-                 _g.resetCount,_g.resetCount==1?@"":@"s"];
     BOOL previous=_fullRange;
     _fullRange=_otherFullRange;_otherFullRange=previous;
     for(int i=0;i<6;i++){
@@ -245,6 +240,16 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)refresh:(BOOL)redraw {
     if(redraw)_dirty=YES;
+    if(_g.resetCount){
+        int next=_g.resets[_resetCursor];
+        BOOL here=_g.uncertain && _g.uncertain[_g.selected];
+        BOOL upcoming=_g.uncertain && _g.uncertain[next];
+        NSString *label=here?@"Uncertain Wh/Ah":upcoming?@"Next uncertain":_rawMeter?@"Raw":@"Adjusted";
+        _jump.title=[NSString stringWithFormat:@"%@ · %d/%d ↗",label,_resetCursor+1,_g.resetCount];
+        _jump.toolTip=[NSString stringWithFormat:@"Jump to change %d of %d at sample %d. %@",
+            _resetCursor+1,_g.resetCount,next+1,here || upcoming?
+            @"A jump or prolonged dropout makes the correction uncertain. Compare the raw counters.":@"Inspect each counter break or reversal."];
+    }
     [_timeZoom setEnabled:_g.span>_g.minSpan forSegment:1];
     [_timeZoom setEnabled:_g.span<kmFull(&_g) forSegment:0];
     [_timeZoom setEnabled:_g.span<kmFull(&_g) forSegment:2];

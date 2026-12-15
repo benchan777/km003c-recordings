@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 2.0.1
+KM003C Offline Recordings for Mac 2.0.2
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -17,7 +17,9 @@ Right-click a row for export and graph actions. Switch between Raw and Processed
 without reading the meter again. The original stays in memory until you leave the graph.
 Choose Raw Graph to inspect the stored samples including any Wh drops.
 View Graph previews the exported CSV. Click the change button to visit
-each likely counter break or reversal. Save CSV from either view and open the file to verify
+each likely counter break or reversal. Uncertain Wh/Ah marks abrupt jumps
+or at least three zero readings followed by a return within 5% of the old
+level. Compare Raw and Processed at the same sample. Save CSV from either view and open the file to verify
 the result. Opening an existing CSV does not apply further corrections. Hover for exact values
 or press the left and right arrow keys to move one sample at a time.
 Saving from the raw view converts those same samples without another download.

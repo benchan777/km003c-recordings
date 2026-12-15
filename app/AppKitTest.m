@@ -65,7 +65,7 @@ int main(void) {
         NSMutableArray *samples=[NSMutableArray array];
         for(int i=0;i<8;i++)
             [samples addObject:@{@"index":@(i),@"voltage_uv":@12000000,@"current_ua":@(-1000000),
-                                 @"energy_uwh":@(-3333*(i%4)),@"charge_uah":@(-278*(i%4))}];
+                                 @"energy_uwh":@((i>=2 && i<=4)?0:-10000-i),@"charge_uah":@(-278*(i%4))}];
         NSDictionary *data=@{@"metadata":@{@"filename":@"Demo.d",@"interval_ms":@1000,@"sample_count":@8},@"samples":samples};
         NSString *log=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:NULL] encoding:NSUTF8StringEncoding];
         KMJob *job=[KMJob new];
@@ -80,6 +80,9 @@ int main(void) {
             assert(picker.window.titlebarAppearsTransparent);
         }
         [picker.window display];assert(view.rawMeter);
+        [view jumpReset:nil];
+        NSButton *marker=[view valueForKey:@"jump"];
+        assert([marker.title containsString:@"Uncertain Wh/Ah"]);
         [view zoomIn:nil];
         for(int i=0;i<2;i++){
             view.mode.selectedSegment=i;[picker compareGraph:view.mode];waitForGraph(picker);

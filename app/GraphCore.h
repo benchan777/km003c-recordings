@@ -20,11 +20,12 @@ typedef struct {
     KMRow *rows;
     int count,selected;
     int rawMeter,resetCount,*resets;
+    unsigned char *uncertain;
     double start,span,minSpan;
 } KMGraph;
 
 static void kmFree(KMGraph *g) {
-    free(g->text); free(g->rows); free(g->resets); *g=(KMGraph){0};
+    free(g->text); free(g->rows); free(g->resets); free(g->uncertain); *g=(KMGraph){0};
 }
 static double kmFull(const KMGraph *g) {
     return fmax(1,g->rows[g->count-1].ms-g->rows[0].ms);

@@ -198,3 +198,16 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
     assert.deepEqual([...c.counterTrack([100,0,1,102]).values],[100,100,100,102]);
     console.log("Signed reversals, zero crossings, brief dropouts and counter jumps passed.");
 }
+{
+    const c=vm.createContext({});
+    vm.runInContext(code,c);
+    for(const sign of [-1,1]){
+        const track=c.counterTrack([1000,0,0,0,1050,1060].map(x=>sign*x));
+        assert.deepEqual([...track.values],[1000,1000,1000,1000,1050,1060]);
+        assert.deepEqual([...track.uncertain],[1]);
+        assert.deepEqual([...track.events],[1]);
+    }
+    assert.deepEqual([...c.counterTrack([1000,0,0,0,1051]).uncertain],[]);
+    assert.deepEqual([...c.counterTrack([1000,0,0,0,10,20]).values],[1000,1000,1000,1000,1010,1020]);
+    assert.deepEqual([...c.counterTrack([1000,1001,-500,-501]).uncertain],[2]);
+}

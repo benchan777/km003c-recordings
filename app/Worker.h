@@ -111,6 +111,17 @@
 }
 // Keep the selected graph source in memory for Save CSV. The helper's
 // temporary file can be removed as soon as the transfer job finishes.
+- (NSString *)markUncertain:(NSArray<NSNumber *> *)positions error:(NSString *)error {
+    if(error.length || !positions.count)return error;
+    _graph.uncertain=calloc(_graph.count,1);
+    if(!_graph.uncertain)return @"Not enough memory for counter markers.";
+    for(NSNumber *position in positions){
+        int i=position.intValue;
+        if(i<1 || i>=_graph.count)return @"Invalid counter marker.";
+        _graph.uncertain[i]=1;
+    }
+    return error;
+}
 - (NSString *)finishGraph:(NSData *)data resets:(NSArray<NSNumber *> *)resets {
     if(resets.count){
         if(resets.count>(NSUInteger)_graph.count)return @"Invalid reset list.";
@@ -187,13 +198,13 @@
             return !self.cancelled;
         };
         ctx[@"kmDelay"]=^{[NSThread sleepForTimeInterval:1.0];};
-        ctx[@"kmGraph"]=^NSString *(NSString *text,NSArray *resets,NSString *original){
+        ctx[@"kmGraph"]=^NSString *(NSString *text,NSArray *resets,NSString *original,NSArray *uncertain){
             self.originalLog=original;
-            return [self prepareGraph:text resets:resets];
+            return [self markUncertain:uncertain error:[self prepareGraph:text resets:resets]];
         };
-        ctx[@"kmRawGraph"]=^NSString *(NSString *text,NSArray *resets){
+        ctx[@"kmRawGraph"]=^NSString *(NSString *text,NSArray *resets,NSArray *uncertain){
             self.originalLog=text;
-            return [self prepareRawGraph:text resets:resets];
+            return [self markUncertain:uncertain error:[self prepareRawGraph:text resets:resets]];
         };
         ctx[@"kmSave"]=^NSString *(NSString *text){return [self save:text];};
         [ctx evaluateScript:script];

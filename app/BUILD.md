@@ -1,4 +1,4 @@
-# Rebuilding v2.0.1
+# Rebuilding v2.0.2
 
 The sibling km003c-rust directory contains the reconstructed v0.4.0 helper
 with the CSV, interval and progress changes applied. Its original handoff notes and patch describe

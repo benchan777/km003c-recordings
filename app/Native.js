@@ -20,7 +20,7 @@ function meterInteger(x) {
 // contributes once. Keep original samples and metadata untouched.
 function counterTrack(raw) {
     if(!raw.every(meterInteger))throw Error("The recording is missing a valid energy or capacity counter.");
-    const values=[Math.abs(raw[0])], events=[];
+    const values=[Math.abs(raw[0])], events=[], uncertain=[];
     const last=raw.length-1;
     for(let i=1;i<=last;i++) {
         const before=raw[i-1], current=raw[i];
@@ -32,7 +32,17 @@ function counterTrack(raw) {
         const nearZero=!changedSign && prior>=10 && !approachingZero && now*100<=prior*15;
         // Bridge a brief loss of readings that rebounds to the old level.
         let rebound=0;
-        if(nearZero)for(let j=i+1;j<=Math.min(last,i+2);j++){
+        // Match Android's prolonged zero-run rule in signed micro-units.
+        if(nearZero && current===0){
+            let end=i+1;
+            while(end<=last && raw[end]===0)end++;
+            if(end-i>=3 && end<=last && before*raw[end]>0 && Math.abs(raw[end]-before)*20<=prior){
+                rebound=end;
+                events.push(i);
+                uncertain.push(i);
+            }
+        }
+        if(nearZero && !rebound)for(let j=i+1;j<=Math.min(last,i+2);j++){
             if(before*raw[j]>0 && Math.abs(raw[j])*5>=prior*4){rebound=j;break;}
         }
         if(rebound){
@@ -44,19 +54,21 @@ function counterTrack(raw) {
         const reset=nearZero && i<last && Math.abs(raw[i+1])>=now && Math.abs(raw[i+1])*2<=prior;
         // Exclude a discontinuity only if it dwarfs both neighboring steps.
         const jump=(changedSign || descending) && step>8*Math.max(10,left,right);
+        if(jump && !reset)uncertain.push(i);
         const increment=reset?now:(jump || (nearZero && i===last))?0:step;
         if(reset || jump || (descending && !approachingZero && i<last &&
             Math.abs(raw[i+1])<now && now>0 && Math.abs(raw[i+1])>0))events.push(i);
         values[i]=values[i-1]+increment;
     }
-    return {values,events};
+    return {values,events,uncertain};
 }
 // The per-recording summary is metadata only, even for the last row.
 function counterTracks(log) {
     const energy=counterTrack(log.samples.map(r=>r.energy_uwh));
     const charge=counterTrack(log.samples.map(r=>r.charge_uah));
     const events=Array.from(new Set(energy.events.concat(charge.events))).sort((a,b)=>a-b);
-    return {energy:energy.values,charge:charge.values,events};
+    const uncertain=Array.from(new Set(energy.uncertain.concat(charge.uncertain)));
+    return {energy:energy.values,charge:charge.values,events,uncertain};
 }
 function makeCsv(log, update, detected) {
     const meta = log.metadata;
@@ -228,7 +240,7 @@ function download(job) {
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
             },tracks);
         }
-        const issue=rawGraph?kmRawGraph(original,tracks.events):graph?kmGraph(text,tracks.events,original):kmSave(text);
+        const issue=rawGraph?kmRawGraph(original,tracks.events,tracks.uncertain):graph?kmGraph(text,tracks.events,original,tracks.uncertain):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};
         return updated?Object.assign(result,catalogInfo(updated)):result;
@@ -241,8 +253,8 @@ function performJob(input) {
         if(job.kind==="compareGraph"){
             const log=JSON.parse(job.rawLog);
             const tracks=counterTracks(log);
-            const issue=job.rawGraph?kmRawGraph(job.rawLog,tracks.events):
-                kmGraph(makeCsv(log,undefined,tracks),tracks.events,job.rawLog);
+            const issue=job.rawGraph?kmRawGraph(job.rawLog,tracks.events,tracks.uncertain):
+                kmGraph(makeCsv(log,undefined,tracks),tracks.events,job.rawLog,tracks.uncertain);
             return JSON.stringify(issue?{error:issue}:{});
         }
         if(job.kind==="saveGraphCSV"){
