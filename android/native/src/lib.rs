@@ -10,6 +10,7 @@ fn catalog(entries:&[LogMetadata]) -> Vec<u8> {
     let items:Vec<_>=entries.iter().map(|m|json!({
         "name":m.filename_lossy(),"count":m.sample_count,
         "ms":m.interval_millis(),
+        "limit":m.max_samples,"reported":m.recorded_duration.get::<second>() as u32,
         "key":hex::encode(m.to_bytes())
     })).collect();
     serde_json::to_vec(&items).unwrap()
@@ -19,7 +20,7 @@ fn selected(entries:Vec<LogMetadata>,key:&str)->Result<LogMetadata>{
     let mut matching=entries.into_iter().filter(|m|hex::encode(m.to_bytes())==key);
     match (matching.next(),matching.next()){
         (Some(m),None) if m.sample_count>0 => Ok(m),
-        _=>Err("Recording changed or is no longer unique. Refresh the list and reselect it.".into())
+        _=>Err("KM_STALE".into())
     }
 }
 
@@ -140,7 +141,7 @@ mod tests {
         let key=hex::encode(a.to_bytes());
         let mut b=a.clone();b.sample_count+=1;
         assert_eq!(selected(vec![b.clone(),a.clone()],&key).unwrap(),a);
-        assert!(selected(vec![b],&key).is_err());
+        assert_eq!(selected(vec![b],&key).unwrap_err(),"KM_STALE");
         assert!(selected(vec![a.clone(),a.clone()],&key).is_err());
         assert!(String::from_utf8(catalog(&[a])).unwrap().contains(&key));
     }
@@ -153,6 +154,7 @@ mod tests {
             let m = LogMetadata::from_bytes(&wire).unwrap();
             let rows: serde_json::Value = serde_json::from_slice(&catalog(&[m.clone()])).unwrap();
             assert_eq!(rows[0]["ms"], u32::from(seconds)*1000);
+            assert_eq!(rows[0]["limit"], 10000); assert_eq!(rows[0]["reported"], 5200);
             assert_eq!(rows[0]["key"], hex::encode(&wire));
             let picked = selected(vec![m], rows[0]["key"].as_str().unwrap()).unwrap();
             let log = OfflineLog::decode_with_counters(picked, &[0; 32], mode(false)).unwrap();

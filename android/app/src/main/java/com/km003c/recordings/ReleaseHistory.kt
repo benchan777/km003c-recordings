@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.6.0",
+            10,
+            "Positive readings",
+            "CSV exports and graphs show the magnitude of each reading, including when you open older files. Timing and the calculation of energy and capacity are unchanged. Raw JSON keeps the original signs.",
+        ),
+        Release(
             "1.5.0",
             9,
             "Release history",

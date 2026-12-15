@@ -6,36 +6,50 @@ import java.math.MathContext
 import java.math.RoundingMode.HALF_UP
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 
 /** Little-endian records returned by OfflineLog.to_bytes after USB validation. */
 class Samples(bytes: ByteArray, val count: Int) {
     private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    init { require(count in 1..65535 && bytes.size == 16 * count) { "Incomplete recording" } }
+
+    init {
+        require(count in 1..65535 && bytes.size == 16 * count) { "Incomplete recording" }
+    }
+
     private fun field(i: Int, column: Int) = data.getInt(i * 16 + column * 4).toDouble()
 
     private val precision = MathContext(6, HALF_UP)
-    private fun shown(x: Double) = BigDecimal(x).setScale(3,HALF_UP).stripTrailingZeros()
-    private fun compact(x: Double) = BigDecimal(x,precision).setScale(12,HALF_UP).stripTrailingZeros().toPlainString()
-    private fun total(x: Double) = BigDecimal(x).setScale(6,HALF_UP).toPlainString()
 
-    fun write(out: Writer, ms: Int, progress: (Float)->Unit = {}) {
+    private fun shown(x: Double) = BigDecimal(x).setScale(3, HALF_UP).stripTrailingZeros()
+
+    private fun compact(x: Double) =
+        BigDecimal(x, precision).setScale(12, HALF_UP).stripTrailingZeros().toPlainString()
+
+    private fun total(x: Double) = BigDecimal(x).setScale(6, HALF_UP).toPlainString()
+
+    fun write(out: Writer, ms: Int, progress: (Float) -> Unit = {}) {
         require(ms in 1..255000) { "No valid interval was saved on the meter. Try Raw JSON." }
-        out.write("Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n")
+        out.write(
+            "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n"
+        )
         var wh = 0.0
         var ah = 0.0
         for (i in 0 until count) {
-            val v = field(i,0)/1e6
-            val a = field(i,1)/1e6
-            if (i>0) {
-                wh += v*a*ms/3600000
-                ah += a*ms/3600000
+            val v = field(i, 0) / 1e6
+            val a = field(i, 1) / 1e6
+            if (i > 0) {
+                wh += v * a * ms / 3600000
+                ah += a * ms / 3600000
             }
-            val vd = shown(v)
-            val ad = shown(a)
-            val power = compact(vd.toDouble()*ad.toDouble())
-            val resistance = if (ad.signum()==0) "0" else compact(vd.toDouble()/ad.toDouble())
-            out.write("${vd.toPlainString()},${ad.toPlainString()},$power,$resistance,${total(wh)},${total(ah)},${i.toLong()*ms}\r\n")
-            if ((i+1)%256==0 || i+1==count) progress((i+1f)/count)
+            // Integrate signed samples as before. Show only the magnitude of each result.
+            val vd = shown(abs(v))
+            val ad = shown(abs(a))
+            val power = compact(vd.toDouble() * ad.toDouble())
+            val resistance = if (ad.signum() == 0) "0" else compact(vd.toDouble() / ad.toDouble())
+            out.write(
+                "${vd.toPlainString()},${ad.toPlainString()},$power,$resistance,${total(abs(wh))},${total(abs(ah))},${i.toLong()*ms}\r\n"
+            )
+            if ((i + 1) % 256 == 0 || i + 1 == count) progress((i + 1f) / count)
         }
     }
 }

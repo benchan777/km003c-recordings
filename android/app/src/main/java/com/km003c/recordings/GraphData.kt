@@ -79,7 +79,7 @@ private const val HEADER =
     "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
 private val decimal = Regex("""[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?""")
 
-// Keep the exact CSV strings for the cursor. Doubles only control chart geometry.
+// Preserve precision and exponent signs in older files. Validate before removing a leading minus.
 fun readGraph(input: Reader, name: String): GraphData {
     val rows = ArrayList<Reading>()
     val reader = input.buffered()
@@ -131,9 +131,12 @@ fun readGraph(input: Reader, name: String): GraphData {
                         ) {
                             "Invalid measurement on line " + lineNo + "."
                         }
-                        v
+                        abs(v)
                     }
-                rows.add(Reading(ms, fields, values))
+                val magnitudes =
+                    if (fields.any { it.startsWith("-") }) fields.map { it.removePrefix("-") }
+                    else fields
+                rows.add(Reading(ms, magnitudes, values))
             }
         }
         if (c < 0) break

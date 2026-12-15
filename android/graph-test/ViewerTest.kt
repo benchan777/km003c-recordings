@@ -47,7 +47,15 @@ class ViewerTest {
         var closed = false
         rule.setContent { MaterialTheme { About(false, false, null) { closed = true } } }
         rule.onNodeWithText("What’s New").assertIsDisplayed().performClick()
-        rule.onNodeWithText("Version 1.5.0  ·  Build 9  ·  Installed").assertIsDisplayed()
+        rule
+            .onNodeWithText(
+                "Version " +
+                    BuildConfig.VERSION_NAME +
+                    "  ·  Build " +
+                    BuildConfig.VERSION_CODE +
+                    "  ·  Installed"
+            )
+            .assertIsDisplayed()
         rule.onNodeWithText("Release history").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
@@ -57,6 +65,19 @@ class ViewerTest {
         Assert.assertFalse(closed)
         rule.onNodeWithContentDescription("Back to recordings").performClick()
         Assert.assertTrue(closed)
+    }
+
+    @Test
+    fun signedCsvOpensAtLargestMagnitude() {
+        val header = "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
+        val csv = header + "\n12,1,12,12,0,0,0\n12,-2,-24,-6,-0.006667,-0.000556,1000"
+        val d = readGraph(csv.reader(), "signed.csv")
+        rule.setContent { MaterialTheme { GraphViewer(d) {} } }
+        rule.onNodeWithText("Sample 2 of 2").assertExists()
+        rule.onNodeWithText("24 W").assertExists()
+        rule.onNodeWithText("2 A").assertExists()
+        rule.onNodeWithText("0.006667 Wh").assertExists()
+        save("Magnitude")
     }
 
     @Test

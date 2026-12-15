@@ -118,6 +118,7 @@ class TraceAxis(
 fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
     var lo = if (full) low else focus.low
     var hi = if (full) high else focus.high
+    val nonnegative = lo >= 0
     if (hi - lo < max(1e-18, abs(lo) * 1e-13)) {
         val pad = max(.001, abs(lo) * .05)
         lo -= pad
@@ -129,7 +130,7 @@ fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
     if (metric == Metric.POWER && mask.shows(Metric.CURRENT)) upper += span * .18
     if (metric == Metric.CURRENT && mask.shows(Metric.POWER)) lower -= span * .10
     if (metric == Metric.CAPACITY && mask.shows(Metric.ENERGY)) upper += span * .22
-    if (lo >= 0) lower = max(0.0, lower)
+    if (nonnegative) lower = max(0.0, lower)
     val unit = 10.0.pow(floor(log10((upper - lower) / divisions)))
     for (option in steps) {
         val step = option * unit
@@ -137,7 +138,7 @@ fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
         if (base + step * divisions < upper) continue
         val room = floor((base + step * divisions - upper) / step)
         base -= ceil(room * .5) * step
-        if (lo >= 0) base = max(0.0, base)
+        if (nonnegative) base = max(0.0, base)
         return TraceAxis(this, base, base + step * divisions, divisions, full)
     }
     return TraceAxis(this, lower, upper, divisions, full)

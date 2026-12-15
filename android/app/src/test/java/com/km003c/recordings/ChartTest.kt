@@ -41,11 +41,11 @@ class ChartTest {
         }
         val r = Recording("A05.d", 140, 5000, "test")
         val loaded = previewRecording(r, compatibleCSV(Samples(b.array(), 140), r.ms))
-        assertArrayEquals(javaClass.getResourceAsStream("/mac.csv")!!.readBytes(), loaded.csv)
+        assertArrayEquals(javaClass.getResourceAsStream("/mac-magnitude.csv")!!.readBytes(), loaded.csv)
         assertEquals("A05.d", loaded.data.name)
         assertEquals(695000L, loaded.data.rows.last().ms)
         assertEquals("23.0165", loaded.data.rows[1].raw[2])
-        assertEquals("-1.934", loaded.data.rows[3].raw[1])
+        assertEquals("1.934", loaded.data.rows[3].raw[1])
         assertThrows(IllegalArgumentException::class.java) {
             compatibleCSV(Samples(b.array(), 140), 0)
         }

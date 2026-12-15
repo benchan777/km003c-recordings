@@ -280,3 +280,12 @@ CSV exports and graphs show the magnitude of each reading, including when you op
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.11.0.zip`
 - SHA-256 `608a9e2b7b7ec668c4bb9b9f9cf84ea2b7331ebac33ccdfeed5821a36b3113ef`
+
+## Android 1.6.0 · Positive readings
+
+CSV exports and graphs show the magnitude of each reading, including when you open older files. Timing and the calculation of energy and capacity are unchanged. Raw JSON keeps the original signs.
+
+- Build 10 · `android-v1.6.0`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.6.0.apk`
+- SHA-256 `00107c71074a2ec4670011543ca5875efbb9c651ad4b0109a3d9e0a846b27ddc`
