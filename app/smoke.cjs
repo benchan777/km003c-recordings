@@ -10,13 +10,13 @@ let seq=0, exportCount=0, count=0;
 function wrap(s){return {s,length:s.length,writeToFileOptionsError(path){assert(!files.has(path));files.set(path,s);return true;}};}
 const $=s=>({dataUsingEncoding:()=>wrap(s)});
 Object.assign($,{
-    NSFileManager:{defaultManager:{isExecutableFileAtPath:p=>p===exe||p===exe+"-csv",removeItemAtPathError(){}}},
+    NSFileManager:{defaultManager:{isExecutableFileAtPath:p=>p===exe,removeItemAtPathError(){}}},
     NSData:{dataWithContentsOfFile:p=>files.has(p)?wrap(files.get(p)):null},
     NSString:{alloc:{initWithDataEncoding:d=>d.s}},
     NSUTF8StringEncoding:4,NSDataWritingWithoutOverwriting:2,
     NSAlert:{alloc:{get init(){let pop;return {
        set accessoryView(v){pop=v.pop;}, addButtonWithTitle(){return {};},
-       get runModal(){pop.which=exportCount===0?0:exportCount===1?1:2;return 1000;}
+       get runModal(){pop.which=exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0);return 1000;}
     };}}},
     NSView:{alloc:{initWithFrame:()=>({addSubview(v){if(v.isPopup)this.pop=v;}})}},
     NSTextField:{alloc:{initWithFrame:()=>({})}},
@@ -34,7 +34,10 @@ const ui={
         if(args.includes("metadata")) return JSON.stringify(entries);
         if(args.includes("download")){
             assert(args.includes("--expected-name=A02.d"));assert.equal(args[args.indexOf("--index")+1],"1");
-            assert.equal(args[0],exportCount===3?exe:exe+"-csv");
+            assert.equal(args[0],exe);
+            assert.equal(args.includes("--for-csv"), exportCount!==3);
+            assert.equal(args[args.indexOf("--format")+1],"json");
+            assert(args.includes("--expected-samples=7681") && args.includes("--expected-interval=1000"));
             if(!failed){failed=true;throw Error("USB disconnected");}
             files.set(args[args.indexOf("--output")+1],JSON.stringify({metadata:selected,samples}));
             return "";

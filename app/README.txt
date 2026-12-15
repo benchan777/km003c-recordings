@@ -65,3 +65,9 @@ Raw JSON continues to use the original strict decoder.
 Export failures now appear in Saved Recordings. Retry with Export or choose
 Back to Devices to refresh the catalog. The app no longer dismisses the list
 and rescans USB after a failed export.
+
+Version 1.4.3 replaces the two USB executables with one built from the
+reconstructed km003c-rs source. Both CSV options pass --for-csv while
+requesting JSON for conversion. The helper skips only the final charge and
+energy comparison for these exports. Raw JSON still checks both totals.
+The v1.4.2 inline error display and retry behavior remain in place.

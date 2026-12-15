@@ -82,3 +82,12 @@ Completed recordings can export to CSV even when the meter’s final charge or e
 - Recovered UI and decoder · original helper checkout unavailable
 - `KM003C-Offline-Recordings-Mac-v1.4.2.zip`
 - SHA-256 `df6d903c809801ed62ce982dbc541fc0fe41ccae2b5224b6113dbcfe1ea690b6`
+
+## Mac 1.4.3 · One USB helper for both formats
+
+Moved the CSV fix into the Rust USB helper. CSV exports tolerate differences in final totals, while raw JSON still checks the meter’s counters.
+
+- Build 10 · `mac-v1.4.3`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Offline-Recordings-Mac-v1.4.3.zip`
+- SHA-256 `1863549fcac9640e4a5cd90226e095454bf7076ff6b3184091dd9c583dcce386`

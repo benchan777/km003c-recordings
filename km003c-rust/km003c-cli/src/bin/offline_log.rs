@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use km003c_lib::offline::FinalCounters;
 use km003c_lib::uom::si::electric_charge::milliampere_hour;
 use km003c_lib::uom::si::electric_current::ampere;
 use km003c_lib::uom::si::electric_potential::volt;
@@ -69,6 +70,10 @@ enum Command {
         /// Output format.
         #[arg(short, long, value_enum, default_value_t = OutputFormat::Csv)]
         format: OutputFormat,
+
+        /// The Mac app will derive CSV totals from samples in this JSON download.
+        #[arg(long, requires_all = ["expected_name", "expected_samples", "expected_interval"])]
+        for_csv: bool,
 
         /// Output path. Defaults to `<device-filename>.csv` or `.json`.
         #[arg(short, long)]
@@ -184,7 +189,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 print_metadata_list(&entries, json)?;
             }
         }
-        Command::Download { index, format, output, expected_name, expected_samples, expected_interval } => {
+        Command::Download { index, format, for_csv, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
                 .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
@@ -192,7 +197,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             let path = output.unwrap_or_else(|| default_output_path(&metadata, format));
             // Keep the catalog check and download on the same USB handle.
-            let log = tokio::time::timeout(DOWNLOAD_LIMIT, device.download_offline_log(metadata))
+            let counters = if for_csv {
+                FinalCounters::RecalculateForCsv
+            } else {
+                FinalCounters::RequireMatch
+            };
+            let download = device.download_offline_log_with_counters(metadata, counters);
+            let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
                 .await
                 .map_err(|_| "Downloading the saved samples over USB timed out.")?
                 .map_err(|err| format!("Downloading the saved samples over USB: {err}"))?;
@@ -389,9 +400,18 @@ mod tests {
             "--output", "capture.json", "--expected-name=A02.d", "--expected-samples=7681",
             "--expected-interval=1000"]).unwrap();
         assert_eq!(args.usb_address, Some(2));
-        assert!(matches!(args.command, Command::Download { index: 1, format: OutputFormat::Json,
+        assert!(matches!(args.command, Command::Download { index: 1, format: OutputFormat::Json, for_csv: false,
             expected_samples: Some(7681), expected_interval: Some(1000), .. }));
         assert!(Args::try_parse_from(["offline-log", "--usb-bus=usb0", "metadata"]).is_err());
+    }
+
+    #[test]
+    fn csv_mode_requires_catalog_selection() {
+        let args = Args::try_parse_from(["offline-log", "download", "--format", "json",
+            "--for-csv", "--expected-name=A02.d", "--expected-samples=7681",
+            "--expected-interval=1000"]).unwrap();
+        assert!(matches!(args.command, Command::Download { for_csv: true, .. }));
+        assert!(Args::try_parse_from(["offline-log", "download", "--for-csv"]).is_err());
     }
 
     #[test]

@@ -179,8 +179,8 @@ function run(argv) {
             throw Error("The USB helper returned an invalid device list.");
         return entries;
     }
-    function route(device, helper = cli) {
-        const args = [helper, "--usb-bus=" + device.bus, "--usb-address=" + device.address];
+    function route(device) {
+        const args = [cli, "--usb-bus=" + device.bus, "--usb-address=" + device.address];
         if (device.serial) args.push("--usb-serial=" + device.serial);
         return args;
     }
@@ -325,9 +325,8 @@ function run(argv) {
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
-        // Only CSV derives its own totals and skips the final counter comparison.
-        const helper = format === "csv" ? cli + "-csv" : cli;
-        if (!fm.isExecutableFileAtPath(helper)) throw Error("The USB export helper is missing. Unzip a fresh copy.");
+        // Both paths use JSON on disk. Only the app's CSV converter derives its own totals.
+        const mode = format === "csv" ? ["--for-csv"] : [];
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
         const progress=progressWindow();
         try {
@@ -337,7 +336,7 @@ function run(argv) {
                 const label=retriedTimeout&&!refreshed?"Retrying USB download…":"Downloading "+current.sample_count+" readings over USB…";
                 progress.show(label,null);
                 try {
-                    downloadWithProgress(route(device, helper).concat(["download","--index",slot,"--format","json","--output",path,
+                    downloadWithProgress(route(device).concat(["download"],mode,["--index",slot,"--format","json","--output",path,
                         "--expected-name="+current.filename,"--expected-samples="+current.sample_count,
                         "--expected-interval="+current.interval_ms]), temp, attempt, progress);
                     break;

@@ -50,7 +50,7 @@ use crate::auth::{
 };
 use crate::error::KMError;
 use crate::message::Packet;
-use crate::offline::{LogMetadata, LogMetadataResponse, OfflineLog};
+use crate::offline::{FinalCounters, LogMetadata, LogMetadataResponse, OfflineLog};
 use crate::packet::{Attribute, AttributeSet, PacketPeek, PacketType, RawPacket};
 use crate::pd::{PdEventStream, PdStatus};
 use crate::settings::Settings;
@@ -941,10 +941,18 @@ impl KM003C {
 
     /// Download the offline samples described by previously requested metadata.
     pub async fn download_offline_log(&mut self, metadata: LogMetadata) -> Result<OfflineLog, KMError> {
+        self.download_offline_log_with_counters(metadata, FinalCounters::RequireMatch).await
+    }
+
+    pub async fn download_offline_log_with_counters(
+        &mut self,
+        metadata: LogMetadata,
+        counters: FinalCounters,
+    ) -> Result<OfflineLog, KMError> {
         let data = self
             .read_memory_block(metadata.data_address()?, metadata.data_size())
             .await?;
-        OfflineLog::from_bytes(metadata, &data)
+        OfflineLog::decode_with_counters(metadata, &data, counters)
     }
 
     /// Request PD data (returns full packet as it can contain PdStatus OR PdEventStream)

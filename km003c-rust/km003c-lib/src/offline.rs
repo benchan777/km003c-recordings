@@ -345,8 +345,23 @@ pub struct OfflineLog {
     pub samples: Vec<OfflineLogSample>,
 }
 
+/// How to handle the meter's final counters after decoding all samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FinalCounters {
+    RequireMatch,
+    RecalculateForCsv,
+}
+
 impl OfflineLog {
     pub fn from_bytes(metadata: LogMetadata, bytes: &[u8]) -> Result<Self, KMError> {
+        Self::decode_with_counters(metadata, bytes, FinalCounters::RequireMatch)
+    }
+
+    pub fn decode_with_counters(
+        metadata: LogMetadata,
+        bytes: &[u8],
+        counters: FinalCounters,
+    ) -> Result<Self, KMError> {
         let expected = metadata.data_size() as usize;
         if bytes.len() != expected {
             return Err(KMError::InvalidPacket(format!(
@@ -362,7 +377,7 @@ impl OfflineLog {
             .map(|bytes| OfflineLogSampleRaw::from_wire_bytes(bytes).map(OfflineLogSampleRaw::decode))
             .collect::<Result<Vec<_>, _>>()?;
 
-        if let Some(last) = samples.last() {
+        if counters == FinalCounters::RequireMatch && let Some(last) = samples.last() {
             let raw = last.raw();
             if raw.charge_uah != metadata.final_charge_raw_uah() || raw.energy_uwh != metadata.final_energy_raw_uwh() {
                 return Err(KMError::InvalidPacket(format!(
@@ -453,6 +468,24 @@ mod tests {
         let mut metadata = LogMetadata::from_bytes(&hex::decode(CAPTURED_METADATA).unwrap()).unwrap();
         metadata.sample_count = 1;
         assert!(OfflineLog::from_bytes(metadata, &[0; OFFLINE_LOG_SAMPLE_SIZE - 1]).is_err());
+    }
+
+    #[test]
+    fn csv_preserves_samples_despite_different_final_counters() {
+        let mut meta = LogMetadata::from_bytes(&hex::decode(CAPTURED_METADATA).unwrap()).unwrap();
+        meta.sample_count = 1;
+        meta.final_charge = ElectricCharge::new::<microampere_hour>(398_974.0);
+        meta.final_energy = Energy::new::<microwatt_hour>(4_752_193.0);
+        for (charge, energy) in [(398_440, 4_745_834), (398_974, 4_745_834), (398_440, 4_752_193)] {
+            let bytes: Vec<u8> = [11_900_000_i32, 1_920_000, charge, energy]
+                .into_iter().flat_map(i32::to_le_bytes).collect();
+            assert!(OfflineLog::from_bytes(meta.clone(), &bytes).is_err());
+            let mode = FinalCounters::RecalculateForCsv;
+            let log = OfflineLog::decode_with_counters(meta.clone(), &bytes, mode).unwrap();
+            assert_eq!(log.to_bytes(), bytes);
+            assert_eq!(log.metadata, meta);
+            assert!(OfflineLog::decode_with_counters(meta.clone(), &bytes[..15], mode).is_err());
+        }
     }
 
     #[test]
