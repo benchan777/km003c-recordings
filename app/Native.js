@@ -76,15 +76,26 @@ function run(argv) {
         return entries;
     }
     function read(device, selected, index, format, dest) {
-        const now = catalog(device)[index];
         function same(a,b) {
             return a && b && ["filename","sample_count","interval_ms"].every(k => a[k] === b[k]);
         }
-        if (!same(now, selected)) throw Error("The recording list changed. List the recordings again.");
         const temp = shell(["/usr/bin/mktemp", "-d", "/tmp/km003c-app.XXXXXXXX"]).trim();
         try {
-            const path = temp + "/capture.json";
-            shell(route(device).concat(["download", "--index", index, "--format", "json", "--output", path]));
+            // The helper checks the catalog and downloads on one USB connection.
+            // Only retry a transport timeout, and never reuse a partial file.
+            let path = "";
+            for (let attempt = 0; attempt < 2; attempt++) {
+                path = temp + "/capture-" + attempt + ".json";
+                try {
+                    shell(route(device).concat(["download", "--index", index, "--format", "json", "--output", path,
+                        "--expected-name=" + selected.filename, "--expected-samples=" + selected.sample_count,
+                        "--expected-interval=" + selected.interval_ms]));
+                    break;
+                } catch (e) {
+                    if (attempt || !/time\s*out|timed\s*out|elapsed\(/i.test(String(e.message || e))) throw e;
+                    shell(["/bin/sleep", "1"]);
+                }
+            }
             const data = $.NSData.dataWithContentsOfFile(path);
             if (!data || !data.length || data.length > 16777216) throw Error("No usable recording was downloaded.");
             const original = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
@@ -158,7 +169,7 @@ function run(argv) {
                 }
             } catch (error) {
                 if (error.errorNumber !== -128)
-                    ask(String(error.message || error) + "\n\nIf the meter was unplugged, reconnect it and refresh the device list.", ["OK"], "OK");
+                    ask(String(error.message || error) + "\n\nIf this happens again, finish any active recording, close other meter apps, and reconnect the USB data cable before trying again.", ["OK"], "OK");
             }
         }
     } catch (error) {

@@ -19,3 +19,12 @@ Connected meters appear at launch. Choose which one to read or refresh the list 
 - Partial · recovered app resources only
 - `KM003C-Offline-Recordings-Mac-v1.1.zip`
 - SHA-256 `6b7a68fa59fe61b168f14048dbc05d1a2fafec2321e250e8f8d6281622140f2c`
+
+## Mac 1.1.1 · More reliable USB transfers
+
+Export checks and downloads a recording over one connection, allows more time for transfers and retries a timeout once.
+
+- Build 3 · `mac-v1.1.1`
+- Partial · recovered app resources only
+- `KM003C-Offline-Recordings-Mac-v1.1.1.zip`
+- SHA-256 `c3659ce6bc864b1dec0f2f9662509e0d2aac9459961a5c467674516ff9f4c0eb`

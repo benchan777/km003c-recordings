@@ -22,3 +22,6 @@ Never disable Gatekeeper or other Mac security features.
 USB support: offline-log from km003c-rs v0.4.0 with device selection added.
 https://github.com/okhsunrog/km003c-rs/tree/v0.4.0
 The two upstream license texts are included in the app's Resources.
+
+v1.1.1: Export checks and reads the recording on one connection, gives USB
+transfers more time, retries one transport timeout, and identifies the failed step.
