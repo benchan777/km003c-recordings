@@ -960,7 +960,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         // AppKit installs the column header on the next layout pass. Reserve
         // it explicitly so the last row is never clipped on initial display.
         CGFloat header=MAX(36,NSHeight(self.table.headerView.frame));
-        CGFloat height=y+32+8+header+ceil(bottom)+8+10;
+        // The full-size document also spans the toolbar's covered area.
+        CGFloat covered=MAX(0,NSHeight(page.bounds)-NSHeight(self.window.contentLayoutRect));
+        CGFloat height=covered+y+32+8+header+ceil(bottom)+8+10;
         [root setFrameSize:NSMakeSize(NSWidth(root.bounds),MAX(height,420))];
         [root layoutSubtreeIfNeeded];
         [page tile];

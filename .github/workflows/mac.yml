@@ -40,6 +40,7 @@ jobs:
           mkdir -p "$KM_TEST_OUTPUT"
           "$bin/MacOS/KM003COffline"
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: AppKit-test-screens
           path: ${{ runner.temp }}/screens/
