@@ -63,6 +63,10 @@ enum Command {
     },
     /// Download all samples and write them to a file.
     Download {
+        /// Stream line-delimited sample counts to stdout during USB reads.
+        #[arg(long)]
+        progress: bool,
+
         /// Zero-based index shown by the metadata command.
         #[arg(short, long, default_value_t = 0)]
         index: usize,
@@ -132,6 +136,11 @@ fn selection_matches(
         && interval_ms.is_none_or(|ms| u64::from(metadata.interval_millis()) == ms)
 }
 
+// Progress is optional. A failed progress sink must never change validation.
+fn report(out: &mut impl Write, done: usize, total: usize) {
+    let _ = writeln!(out, "KMUSB {done} {total}").and_then(|()| out.flush());
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
@@ -189,7 +198,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 print_metadata_list(&entries, json)?;
             }
         }
-        Command::Download { index, format, for_csv, output, expected_name, expected_samples, expected_interval } => {
+        Command::Download { progress, index, format, for_csv, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
                 .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
@@ -202,14 +211,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 FinalCounters::RequireMatch
             };
-            let download = device.download_offline_log_with_counters(metadata, counters);
+            let mut stdout = std::io::stdout();
+            if progress {
+                report(&mut stdout, 0, usize::from(metadata.sample_count));
+            }
+            let download = device.download_offline_log_with_progress(metadata, counters, |done, total| {
+                if progress { report(&mut stdout, done, total); }
+            });
             let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
                 .await
                 .map_err(|_| "Downloading the saved samples over USB timed out.")?
                 .map_err(|err| format!("Downloading the saved samples over USB: {err}"))?;
             drop(device);
             write_log(&path, format, &log)?;
-            println!("Wrote {} samples to {}", log.samples.len(), path.display());
+            if !progress {
+                println!("Wrote {} samples to {}", log.samples.len(), path.display());
+            }
         }
     }
 
@@ -378,6 +395,16 @@ mod tests {
             data_offset: 0,
             reserved_tail: [0; 8],
         }
+    }
+
+    #[test]
+    fn progress_uses_complete_samples_and_keeps_csv_mode() {
+        let args = Args::try_parse_from(["offline-log","download","--progress","--for-csv",
+            "--expected-name=A04.d","--expected-samples=4376","--expected-interval=1000","--format","json"]).unwrap();
+        assert!(matches!(args.command,Command::Download{progress:true,for_csv:true,..}));
+        let mut out = Vec::new();
+        for n in [0,159,318,4376] { report(&mut out,n,4376); }
+        assert_eq!(out,b"KMUSB 0 4376\nKMUSB 159 4376\nKMUSB 318 4376\nKMUSB 4376 4376\n");
     }
 
     #[test]

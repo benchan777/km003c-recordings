@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "USBMonitor.h"
+#import "ReleaseHistory.h"
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <string.h>
@@ -169,6 +170,11 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     }
 }
 
+@interface KMHistoryDocument:NSView @end
+@implementation KMHistoryDocument
+- (BOOL)isFlipped { return YES; }
+@end
+
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
 @property(nonatomic,strong) NSDictionary *device,*data,*info,*storageTotals;
 @property(nonatomic,strong) NSArray *meters,*entries,*records;
@@ -194,7 +200,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic,copy) NSString *back, *detailsHeading;
 @property(nonatomic,strong) NSDictionary<NSString *,NSTextField *> *detailFields;
 @property(nonatomic,copy) NSArray<NSString *> *detailKeys;
-@property(nonatomic,strong) NSButton *detailsCopyButton;
+@property(nonatomic,strong) NSButton *detailsCopyButton,*historyButton;
+@property(nonatomic,strong) NSView *aboutView;
 @property(nonatomic) BOOL aboutOpen;
 @property(nonatomic) BOOL devices,storage,finished;
 @end
@@ -726,10 +733,64 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSButton *esc=[NSButton buttonWithTitle:@"" target:self action:@selector(closeSheet:)];
     esc.keyEquivalent=@"\033";esc.bordered=NO;[root addSubview:esc];
     [self.window beginSheet:sheet completionHandler:^(NSModalResponse response) {
+        self.aboutView=nil;self.historyButton=nil;
         self.sheet=nil;self.detailsHeading=nil;self.detailKeys=nil;
         self.detailFields=nil;self.detailsCopyButton=nil;self.aboutOpen=NO;
         if(self.usbPending)[self scheduleUSBCheck:0];
     }];
+}
+// Keep the About controls and live USB fields intact behind the history page.
+- (void)backToAbout:(id)sender {
+    if(!self.aboutView || !self.sheet)return;
+    self.sheet.contentView=self.aboutView;
+    self.aboutView=nil;
+    [self.sheet makeFirstResponder:self.historyButton];
+}
+- (void)showHistory:(id)sender {
+    if(!self.aboutOpen || self.aboutView || !self.sheet)return;
+    self.aboutView=self.sheet.contentView;
+    NSView *root=[[NSView alloc] initWithFrame:self.aboutView.bounds];
+    NSArray<NSArray *> *releases=kmMacReleases();
+    place(root,text(@"What’s New",22,NSFontWeightSemibold,ink()),25,8,-20,30);
+    place(root,text(@"Mac release history",13,NSFontWeightMedium,muted()),26,40,-20,20);
+    NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.borderType=NSNoBorder;
+    scroll.drawsBackground=NO;
+    scroll.hasVerticalScroller=YES;
+    scroll.autohidesScrollers=YES;
+    scroll.hasHorizontalScroller=NO;
+    place(root,scroll,24,72,-6,-68);
+    CGFloat width=NSWidth(root.bounds)-48;
+    KMHistoryDocument *doc=[[KMHistoryDocument alloc] initWithFrame:NSMakeRect(0,0,width,1)];
+    CGFloat y=0;
+    for(NSArray *entry in releases) {
+        BOOL installed=[self.info[@"CFBundleShortVersionString"] isEqual:entry[0]];
+        NSString *version=[NSString stringWithFormat:@"Version %@   ·   Build %@%@",entry[0],entry[1],
+            installed?@"   ·   Installed":@""];
+        PZCard *row=panel(installed?tone(0xd8f4ea,0x163f37):card(),14);
+        NSTextField *body=paragraph(entry[3],ink());
+        body.preferredMaxLayoutWidth=width-32;
+        CGFloat lines=ceil([body.cell cellSizeForBounds:NSMakeRect(0,0,width-32,CGFLOAT_MAX)].height)+4;
+        CGFloat height=78+lines;
+        row.frame=NSMakeRect(0,y,width,height);
+        [doc addSubview:row];
+        place(row,text(version,12,NSFontWeightSemibold,accent()),16,11,-16,18);
+        place(row,text(entry[2],16,NSFontWeightSemibold,ink()),16,33,-16,22);
+        place(row,body,16,61,-16,lines);
+        y+=height+10;
+    }
+    [doc setFrameSize:NSMakeSize(width,y-10)];
+    scroll.documentView=doc;
+    NSButton *back=button(@"Back to About",self,@selector(backToAbout:));
+    back.keyEquivalent=@"\033";
+    place(root,back,22,-20,148,34);
+    NSButton *done=button(@"Done",self,@selector(closeSheet:));
+    done.keyEquivalent=@"\r";done.bezelColor=rgb(0x007568);
+    place(root,done,-22,-20,102,34);
+    self.sheet.contentView=root;
+    [root layoutSubtreeIfNeeded];
+    [doc scrollPoint:NSZeroPoint];
+    [self.sheet makeFirstResponder:back];
 }
 // Query USB independently of the catalog. In particular, a graph can outlive its meter.
 - (void)refreshAboutUSB {
@@ -776,6 +837,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                @[@"USB VID / PID",@"5FC9 / 0063"],@[@"Bus / address",@"—"]]
         note:@"Reads saved recordings locally without changing the meter. Independent software using km003c-rs by Danila Gornushko. Unaffiliated with ChargerLAB or POWER-Z."];
     self.aboutOpen=YES;
+    self.historyButton=button(@"What’s New",self,@selector(showHistory:));
+    place(self.sheet.contentView,self.historyButton,166,-20,130,34);
     [self refreshAboutUSB];
 }
 - (void)showDetails:(NSDictionary *)record {

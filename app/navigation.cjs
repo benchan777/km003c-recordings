@@ -59,3 +59,17 @@ for(const attached of [[],[meter],[meter,other],[other],[],[meter]]) {
     assert.deepEqual(perform("devices").devices.map(x=>x.address),attached.map(x=>x.address));
 }
 console.log("Simulated device changes and USB monitor source guards passed.");
+
+// A shipped app must show its own version first, with no missing builds.
+const info=fs.readFileSync(__dirname+"/Info.plist","utf8");
+const notes=fs.readFileSync(__dirname+"/ReleaseHistory.h","utf8");
+const releases=[...notes.matchAll(/@\[@"([\d.]+)", @(\d+), @"([^"]+)",\s*@"([^"]+)"\]/g)];
+const installed=info.match(/CFBundleShortVersionString<\/key>\s*<string>([^<]+)/)[1];
+const build=Number(info.match(/CFBundleVersion<\/key>\s*<string>(\d+)/)[1]);
+assert.equal(releases.length,build);
+assert.equal(releases[0][1],installed);
+assert.equal(releases.at(-1)[1],"1.0");
+assert.equal(new Set(releases.map(r=>r[1])).size,build);
+releases.forEach((r,i)=>assert.equal(Number(r[2]),build-i));
+assert(picker.includes("@selector(showHistory:)") && picker.includes("@selector(backToAbout:)"));
+console.log("Verified "+build+" Mac releases in newest-first order.");

@@ -244,3 +244,12 @@ Browse storage now shows bytes, KB or MB for individual recordings and the combi
 - Android source snapshot · supporting files reconstructed
 - `KM003C-Android-1.4.1.apk`
 - SHA-256 `47cb93b3463d933af320a93689e41d2ec7d13b90636baea7c21bd615440cb5a0`
+
+## Mac 1.10.0 · Release history
+
+Open What’s New in About to see what changed in every Mac release. The history is available offline, even without a meter.
+
+- Build 20 · `mac-v1.10.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.10.0.zip`
+- SHA-256 `b4a8add22dff50ecbc7129cae32a19b8250e7551de6db48787c67aa55b495950`
