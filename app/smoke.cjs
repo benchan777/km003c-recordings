@@ -30,7 +30,7 @@ assert.deepEqual(good.calls[0],["--usb-bus=1","--usb-address=7","--usb-serial=A'
 const rows=good.files[0].trim().split("\r\n");
 assert.equal(rows.length,4377);
 assert.equal(rows[1],"10,1,10,10,0.000000,0.000000,0");
-assert.equal(rows.at(-1),"10,1,10,10,12.152778,1.215278,4375000");
+assert.equal(rows.at(-1),"10,1,10,10,0.000000,0.000000,4375000");
 assert.deepEqual(good.stages.at(-1),["Converting to CSV",4376,4376]);
 assert.equal(good.stages.filter(([s])=>s==="Converting to CSV").length,19);
 const raw=test({job:{csv:false}});
@@ -45,18 +45,36 @@ assert.equal(yes.calls.length,1);assert.equal(yes.questions.length,1);
 assert.equal(yes.files[0],yes.log);assert.equal(yes.stages.at(-1)[0],"Final totals differ");
 for(const n of ["-1,721,211","-20,405,210","-1,721,221","-20,405,332"])assert(yes.questions[0].includes(n));
 const negCsv=test({...review,job:{csv:true,item:differing}});
-assert.equal(negCsv.questions.length,0);assert(negCsv.files[0].includes("11.966,0.216,2.58466,55.3981"));
+assert.equal(negCsv.questions.length,0);
+assert.equal(negCsv.files[0].trim().split("\r\n").at(-1),"11.966,0.216,2.58466,55.3981,20.405332,1.721221,0");
+// The summary comes from the download, even if the cached catalog has older totals.
+for (const [changes,expected] of [
+    [{final_energy_uwh:null,final_charge_uah:undefined},"20.405210,1.721211"],
+    [{final_charge_uah:2147483648},"20.405332,1.721211"],
+    [{final_energy_uwh:1.5,final_charge_uah:0},"20.405210,0.000000"],
+    [{final_energy_uwh:-2147483648,final_charge_uah:2147483647},"2147.483648,2147.483647"]
+]) {
+    const csv=test({...review,job:{item:differing,csv:true},item:{...differing,...changes}});
+    assert.equal(csv.files[0].trim().split(",").slice(-3,-1).join(","),expected);
+}
 const mixedItem={...item,sample_count:4};
 const mixed={item:mixedItem,job:{item:mixedItem},samples:[0,-2,1,1].map((a,index)=>({
-    index,voltage_uv:9000000,current_ua:a*1000000,energy_uwh:-456,charge_uah:-123
+    index,voltage_uv:9000000,current_ua:a*1000000,
+    energy_uwh:[-5671,-11247,456,700][index],charge_uah:[-478,-949,123,567][index]
 }))};
 const mixedCsv=test(mixed).files[0];
-assert.deepEqual(mixedCsv.trim().split("\r\n").slice(2),[
-    "9,2,18,4.5,0.005000,0.000556,1000",
-    "9,1,9,9,0.002500,0.000278,2000",
+assert.deepEqual(mixedCsv.trim().split("\r\n").slice(1),[
+    "9,0,0,0,0.005671,0.000478,0",
+    "9,2,18,4.5,0.011247,0.000949,1000",
+    "9,1,9,9,0.000456,0.000123,2000",
     "9,1,9,9,0.000000,0.000000,3000"
 ]);
 assert.equal(test({...mixed,job:{item:mixedItem,kind:"graph"}}).graphs[0],mixedCsv);
+for(const bad of [{energy_uwh:undefined},{charge_uah:"5"},{energy_uwh:2147483648}]) {
+    const r=test({...mixed,samples:[{...mixed.samples[0],...bad},...mixed.samples.slice(1)]});
+    assert.match(r.result.error,/counter/);
+    assert.equal(r.files.length,0);
+}
 for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},{item:{...differing,final_charge_uah:null}},
     {samples:[{...negative,current_ua:null}]},{errors:["Invalid packet"]}]){
     const r=test({...review,...changes,approve:true});

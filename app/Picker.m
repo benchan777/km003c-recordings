@@ -959,7 +959,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         [self.format addItemsWithTitles:self.data[@"formats"]];
         [self.format selectItemAtIndex:[self.data[@"format"] integerValue]];
         self.format.accessibilityLabel=@"Export format";
-        self.format.toolTip=@"CSV shows positive values. Raw JSON keeps the original signs.";
+        self.format.toolTip=@"CSV shows positive values and uses the meter’s energy and capacity totals. Raw JSON keeps the original signs.";
         place(root,self.format,-right-30,-20,168,36);
     }
 }

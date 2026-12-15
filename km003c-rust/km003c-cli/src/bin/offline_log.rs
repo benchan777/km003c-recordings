@@ -79,6 +79,10 @@ enum Command {
         #[arg(long, requires_all = ["expected_name", "expected_samples", "expected_interval"])]
         for_csv: bool,
 
+        /// Return both counter sources for explicit review by the Mac JSON export UI.
+        #[arg(long, conflicts_with = "for_csv", requires_all = ["expected_name", "expected_samples", "expected_interval"])]
+        review_counters: bool,
+
         /// Output path. Defaults to `<device-filename>.csv` or `.json`.
         #[arg(short, long)]
         output: Option<PathBuf>,
@@ -198,7 +202,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 print_metadata_list(&entries, json)?;
             }
         }
-        Command::Download { progress, index, format, for_csv, output, expected_name, expected_samples, expected_interval } => {
+        Command::Download { progress, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
                 .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
@@ -206,7 +210,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             let path = output.unwrap_or_else(|| default_output_path(&metadata, format));
             // Keep the catalog check and download on the same USB handle.
-            let counters = if for_csv {
+            let counters = if review_counters {
+                if !matches!(format, OutputFormat::Json) {
+                    return Err("--review-counters requires --format json".into());
+                }
+                FinalCounters::PreserveForReview
+            } else if for_csv {
                 FinalCounters::RecalculateForCsv
             } else {
                 FinalCounters::RequireMatch
@@ -473,6 +482,36 @@ mod tests {
             assert_eq!(json["metadata"]["max_samples"], 10_000);
             assert_eq!(json["samples"][1]["elapsed_seconds"], f64::from(seconds));
         }
+    }
+
+    #[test]
+    fn raw_review_preserves_signed_samples_and_distinct_metadata() {
+        let args = ["offline-log","download","--review-counters","--format","json",
+            "--expected-name=A06.d","--expected-samples=1","--expected-interval=1000"];
+        assert!(matches!(Args::try_parse_from(args).unwrap().command,
+            Command::Download {review_counters:true, for_csv:false, ..}));
+        assert!(Args::try_parse_from(&args[..5]).is_err());
+        assert!(Args::try_parse_from(args.into_iter().chain(["--for-csv"])).is_err());
+        let mut meta = metadata(b"A06.d");
+        meta.sample_count = 1;
+        meta.final_charge = km003c_lib::uom::si::f64::ElectricCharge::new::<microampere_hour>(-1_721_221.0);
+        meta.final_energy = km003c_lib::uom::si::f64::Energy::new::<microwatt_hour>(-20_405_332.0);
+        let bytes: Vec<_> = [11_966_000_i32,-216_000,-1_721_211,-20_405_210]
+            .into_iter().flat_map(i32::to_le_bytes).collect();
+        let error = OfflineLog::from_bytes(meta.clone(), &bytes).unwrap_err();
+        assert!(error.to_string().contains("final accumulators do not match"));
+        let policy = FinalCounters::PreserveForReview;
+        assert!(OfflineLog::decode_with_counters(meta.clone(), &bytes[..15], policy).is_err());
+        let log = OfflineLog::decode_with_counters(meta, &bytes, policy).unwrap();
+        assert_eq!(log.to_bytes(), bytes);
+        let mut json = Vec::new();
+        write_json(&mut json, &log).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(value["metadata"]["final_charge_uah"], -1_721_221);
+        assert_eq!(value["metadata"]["final_energy_uwh"], -20_405_332);
+        assert_eq!(value["samples"][0]["current_ua"], -216_000);
+        assert_eq!(value["samples"][0]["charge_uah"], -1_721_211);
+        assert_eq!(value["samples"][0]["energy_uwh"], -20_405_210);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.12.0", @23, @"Meter energy and capacity",
+          @"CSV exports and direct graphs use the meter’s stored Wh and Ah readings. The last row uses the recording summary when available. Export older recordings again to get these totals. Raw JSON keeps the original signs."],
         @[@"1.11.0", @22, @"Positive readings",
           @"CSV exports and graphs show the magnitude of each reading, including when you open older files. Timing and the calculation of energy and capacity are unchanged. Raw JSON keeps the original signs."],
         @[@"1.10.1", @21, @"Review raw JSON totals",

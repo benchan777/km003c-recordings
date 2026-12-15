@@ -12,6 +12,16 @@ function number(x, label) {
     if (typeof x !== "number" || !Number.isFinite(x)) throw Error("Invalid " + label + " in the recording.");
     return x;
 }
+function meterInteger(x) {
+    return Number.isInteger(x) && x >= -2147483648 && x <= 2147483647;
+}
+// Each counter is a signed count of µWh or µAh. The summary may include
+// activity after the final sample. Zero is a valid summary for either field.
+function counterText(sample, summary) {
+    const count = meterInteger(summary) ? summary : sample;
+    if (!meterInteger(count)) throw Error("The recording is missing a valid energy or capacity counter.");
+    return (Math.abs(count) / 1000000).toFixed(6);
+}
 function makeCsv(log, update) {
     const meta = log.metadata;
     const ms = number(meta.interval_ms, "sample interval");
@@ -19,20 +29,16 @@ function makeCsv(log, update) {
     if (!Array.isArray(log.samples) || log.samples.length !== meta.sample_count || !log.samples.length)
         throw Error("The downloaded recording was empty or incomplete.");
     const csv = [header];
-    let wh = 0, ah = 0;
+    const last = log.samples.length - 1;
     log.samples.forEach((r, i) => {
         if (r.index !== i) throw Error("The recording has a missing or out-of-order reading.");
         const v = number(r.voltage_uv, "voltage") / 1000000;
         const a = number(r.current_ua, "current") / 1000000;
-        if (i) {
-            wh += v * a * ms / 3600000;
-            ah += a * ms / 3600000;
-        }
-        // Accumulate with the original signs. Only the displayed results use
-        // magnitudes, so a change of direction still offsets the running totals.
+        const wh = counterText(r.energy_uwh, i === last ? meta.final_energy_uwh : undefined);
+        const ah = counterText(r.charge_uah, i === last ? meta.final_charge_uah : undefined);
         const vd = Number(Math.abs(v).toFixed(3)), ad = Number(Math.abs(a).toFixed(3));
         csv.push([plain(vd), plain(ad), compact(vd * ad), ad ? compact(vd / ad) : "0",
-                  Math.abs(wh).toFixed(6), Math.abs(ah).toFixed(6), i * ms].join(","));
+                  wh, ah, i * ms].join(","));
         if (update && ((i + 1) % 256 === 0 || i + 1 === log.samples.length)) update(i + 1, log.samples.length);
     });
     return csv.join("\r\n") + "\r\n";
@@ -117,14 +123,13 @@ function same(a,b) {
 // Only a final total discrepancy is reviewable. Never synthesize, scale or
 // reserialize raw readings. Save the unmodified helper response on approval.
 function reviewRaw(log) {
-    const integer=x=>Number.isInteger(x) && x>=-2147483648 && x<=2147483647;
     const meta=log.metadata;
-    if(!integer(meta.final_charge_uah) || !integer(meta.final_energy_uwh))
+    if(!meterInteger(meta.final_charge_uah) || !meterInteger(meta.final_energy_uwh))
         throw Error("The recording summary is missing valid counters.");
     for(let i=0;i<log.samples.length;i++){
         const r=log.samples[i];
-        if(!r || r.index!==i || !integer(r.current_ua) || !integer(r.voltage_uv) ||
-           !integer(r.charge_uah) || !integer(r.energy_uwh))
+        if(!r || r.index!==i || !meterInteger(r.current_ua) || !meterInteger(r.voltage_uv) ||
+           !meterInteger(r.charge_uah) || !meterInteger(r.energy_uwh))
             throw Error("The recording has an invalid or out-of-order reading.");
     }
     const last=log.samples[log.samples.length-1];

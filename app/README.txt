@@ -11,8 +11,10 @@ KM003C Offline Recordings for Mac
 USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
 does not write settings, erase recordings, flash firmware, or send your data
-to a server. The raw JSON preserves device counters. The compatible CSV uses
-the latest reading per interval for Wh and Ah, with no averaging.
+to a server. Raw JSON preserves the original signed device counters. Compatible
+CSV and direct graphs show the magnitude of each stored Wh and Ah reading,
+including the first. The last row uses the meter summary for each available
+total, falling back to the last sample for any missing total.
 
 This Universal build contains Apple Silicon and Intel executables. It was
 cross-built and is not Apple-notarized. Apple explains first-launch checks at:
@@ -90,3 +92,6 @@ last. Browse Storage and double-click a recording to inspect its metadata.
 The USB protocol and CSV calculations are unchanged from 1.4.4.
 
 Version 1.11.0 shows absolute values for CSV measurements and graphs. The app calculates Wh and Ah with the original signs before formatting the results. Raw JSON keeps the original signs.
+
+Version 1.12.0 uses the stored energy and capacity counters for new CSV exports
+and direct graphs. Export older recordings again to use the meter totals.

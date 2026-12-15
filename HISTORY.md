@@ -289,3 +289,12 @@ CSV exports and graphs show the magnitude of each reading, including when you op
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.6.0.apk`
 - SHA-256 `00107c71074a2ec4670011543ca5875efbb9c651ad4b0109a3d9e0a846b27ddc`
+
+## Mac 1.12.0 · Meter energy and capacity
+
+CSV exports and direct graphs use the meter’s stored Wh and Ah readings. The last row uses the recording summary when available. Export older recordings again to get these totals. Raw JSON keeps the original signs.
+
+- Build 23 · `mac-v1.12.0`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.0.zip`
+- SHA-256 `d4a5654b9f2c59c027b8b5ca94d3cb56408ac6364ac8f65f734903e942c7096e`
