@@ -6,6 +6,7 @@
     KMGraph _graph;
 }
 @property(nonatomic,strong,readonly) NSData *graphSource;
+@property(nonatomic,copy) NSString *originalLog;
 - (KMGraph)takeGraph;
 @property(atomic,strong) NSDictionary *progress;
 @property(atomic,strong) NSTask *task;
@@ -186,8 +187,14 @@
             return !self.cancelled;
         };
         ctx[@"kmDelay"]=^{[NSThread sleepForTimeInterval:1.0];};
-        ctx[@"kmGraph"]=^NSString *(NSString *text,NSArray *resets){return [self prepareGraph:text resets:resets];};
-        ctx[@"kmRawGraph"]=^NSString *(NSString *text,NSArray *resets){return [self prepareRawGraph:text resets:resets];};
+        ctx[@"kmGraph"]=^NSString *(NSString *text,NSArray *resets,NSString *original){
+            self.originalLog=original;
+            return [self prepareGraph:text resets:resets];
+        };
+        ctx[@"kmRawGraph"]=^NSString *(NSString *text,NSArray *resets){
+            self.originalLog=text;
+            return [self prepareRawGraph:text resets:resets];
+        };
         ctx[@"kmSave"]=^NSString *(NSString *text){return [self save:text];};
         [ctx evaluateScript:script];
         if(ctx.exception)return @{@"error":ctx.exception.toString};

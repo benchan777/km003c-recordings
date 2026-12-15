@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.0.0", @37, @"Liquid Glass and graph comparison",
+          @"Use the unified toolbar to open files, browse storage and export. Right-click a recording for more actions. Switch between Raw and Processed at the same sample without downloading again. Liquid Glass appears on macOS 26 and later."],
         @[@"1.16.0", @36, @"Automatic recording list",
           @"Opening the app or connecting a single KM003C loads its saved recordings. With multiple meters, choose one. Back to Devices keeps the picker open."],
         @[@"1.15.1", @35, @"Compact graph controls",

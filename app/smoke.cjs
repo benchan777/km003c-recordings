@@ -154,7 +154,7 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
         kmStage:()=>true,kmRun:args=>{reads++;return {output:original};},
         kmConfirm:()=>{throw Error("Unexpected prompt");},
         kmRawGraph:(text,indices)=>{rawGraph=text;assert.deepEqual([...indices],[3,6]);return "";},
-        kmGraph:(text,indices)=>{preview=text;assert.deepEqual([...indices],[3,6]);return "";},
+        kmGraph:(text,indices,source)=>{assert.equal(source,original);preview=text;assert.deepEqual([...indices],[3,6]);return "";},
         kmSave:text=>{saved=text;return "";}
     });
     vm.runInContext(code,c);
@@ -169,6 +169,11 @@ console.log("Graph opens from one simulated download, matches CSV byte-for-byte,
     perform({kind:"saveGraphCSV",rawLog:rawGraph});
     assert.equal(reads,1);assert.equal(conversions,1);
     const fromRaw=saved;
+    perform({kind:"compareGraph",rawLog:original});
+    assert.equal(preview,saved);
+    rawGraph=null;
+    perform({kind:"compareGraph",rawGraph:true,rawLog:original});
+    assert.equal(rawGraph,original);assert.equal(reads,1);assert.equal(conversions,2);
     perform({kind:"graph"});
     perform({kind:"export"});
     assert.equal(saved,fromRaw);assert.equal(saved,preview);

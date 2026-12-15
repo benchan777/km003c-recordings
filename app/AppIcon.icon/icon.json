@@ -1,0 +1,16 @@
+{
+  "fill": {"automatic-gradient": "extended-srgb:0.02000,0.21000,0.29000,1.00000"},
+  "groups": [
+    {
+      "layers": [{"image-name":"display.svg","name":"Meter display"}],
+      "shadow":{"kind":"neutral","opacity":0.32},
+      "translucency":{"enabled":true,"value":0.32}
+    },
+    {
+      "layers": [{"image-name":"pulse.svg","name":"Power trace"}],
+      "shadow":{"kind":"neutral","opacity":0.2},
+      "translucency":{"enabled":false,"value":0}
+    }
+  ],
+  "supported-platforms":{"squares":"shared"}
+}

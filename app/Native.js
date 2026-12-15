@@ -228,7 +228,7 @@ function download(job) {
                 if(!kmStage("Converting to CSV",n,total))throw Error("Export cancelled.");
             },tracks);
         }
-        const issue=rawGraph?kmRawGraph(original,tracks.events):graph?kmGraph(text,tracks.events):kmSave(text);
+        const issue=rawGraph?kmRawGraph(original,tracks.events):graph?kmGraph(text,tracks.events,original):kmSave(text);
         if(issue)throw Error(issue);
         const result={count:current.sample_count,ms:current.interval_ms,index:slot};
         return updated?Object.assign(result,catalogInfo(updated)):result;
@@ -238,6 +238,13 @@ function download(job) {
 function performJob(input) {
     try {
         const job=JSON.parse(input);
+        if(job.kind==="compareGraph"){
+            const log=JSON.parse(job.rawLog);
+            const tracks=counterTracks(log);
+            const issue=job.rawGraph?kmRawGraph(job.rawLog,tracks.events):
+                kmGraph(makeCsv(log,undefined,tracks),tracks.events,job.rawLog);
+            return JSON.stringify(issue?{error:issue}:{});
+        }
         if(job.kind==="saveGraphCSV"){
             const issue=kmSave(makeCsv(JSON.parse(job.rawLog)));
             return JSON.stringify(issue?{error:issue}:{});

@@ -10,19 +10,11 @@ static NSColor *rgb(unsigned n) {
     return [NSColor colorWithSRGBRed:((n>>16)&255)/255. green:((n>>8)&255)/255.
                                 blue:(n&255)/255. alpha:1];
 }
-static NSColor *tone(unsigned light, unsigned dark) {
-    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *a){
-        NSString *match=[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]];
-        return rgb([match isEqual:NSAppearanceNameDarkAqua]?dark:light);
-    }];
-}
-static NSColor *accent(void) { return tone(0x00695f,0x76efd1); }
-static NSColor *ink(void) { return tone(0x13292b,0xe6f1ee); }
-static NSColor *muted(void) { return tone(0x506466,0xadbebd); }
-static NSColor *paper(void) { return tone(0xf1f5f4,0x0d1619); }
-static NSColor *card(void) { return tone(0xffffff,0x182529); }
-static NSColor *mint(void) { return rgb(0x76efd1); }
-
+static NSColor *accent(void) { return NSColor.controlAccentColor; }
+static NSColor *ink(void) { return NSColor.labelColor; }
+static NSColor *muted(void) { return NSColor.secondaryLabelColor; }
+static NSColor *paper(void) { return NSColor.windowBackgroundColor; }
+static NSColor *card(void) { return NSColor.controlBackgroundColor; }
 // Coordinates are measured from the top left. Negative origins pin to the
 // opposite edge. A nonpositive size specifies the remaining edge inset.
 static void place(NSView *parent,NSView *child,CGFloat x,CGFloat y,CGFloat w,CGFloat h) {
@@ -90,33 +82,23 @@ static PZCard *panel(NSColor *color,CGFloat radius) {
     return p;
 }
 
-// Vector illustration only. The waveform is part of the device mark.
-@interface PZMeter:NSView @end
-@implementation PZMeter
-- (BOOL)isFlipped { return YES; }
-- (void)drawRect:(NSRect)dirty {
-    [NSGraphicsContext saveGraphicsState];
-    NSAffineTransform *t=[NSAffineTransform transform];
-    [t scaleBy:NSWidth(self.bounds)/122.0]; [t concat];
-    fill(NSMakeRect(2,37,26,20),4,rgb(0xb6cac9));
-    fill(NSMakeRect(7,41,11,12),2,rgb(0x809f9e));
-    fill(NSMakeRect(20,15,100,66),10,rgb(0x759999));
-    fill(NSMakeRect(21,16,98,64),10,rgb(0x263f46));
-    fill(NSMakeRect(26,21,88,53),6,rgb(0x071d22));
-    fill(NSMakeRect(88,10,17,5),2,rgb(0xf7bd65));
-    fill(NSMakeRect(60,10,14,5),2,rgb(0xbcd4d2));
-    for(int y=31;y<=67;y+=9) fill(NSMakeRect(31,y,78,0.8),0,rgb(0x163639));
-    for(int x=34;x<=109;x+=9) fill(NSMakeRect(x,27,0.8,43),0,rgb(0x163639));
-    NSPoint pts[]={{31,54},{44,54},{50,46},{56,52},{64,32},{73,62},{81,44},{87,51},{108,51}};
-    NSBezierPath *trace=[NSBezierPath bezierPath];
-    [trace moveToPoint:pts[0]];
-    for(int i=1;i<10;i++) [trace lineToPoint:pts[i]];
-    trace.lineWidth=2.4;trace.lineJoinStyle=NSLineJoinStyleRound;trace.lineCapStyle=NSLineCapStyleRound;
-    [mint() setStroke];[trace stroke];
-    fill(NSMakeRect(104,48,6,6),3,rgb(0xffc56b));
-    [NSGraphicsContext restoreGraphicsState];
+@interface KMRecordingTable:NSTableView @end
+@implementation KMRecordingTable
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSInteger row=[self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    if(!self.enabled || row<0)return nil;
+    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    return [super menuForEvent:event];
 }
 @end
+
+static NSView *sheetSurface(NSWindow *sheet) {
+    NSVisualEffectView *surface=[[NSVisualEffectView alloc] initWithFrame:sheet.contentView.bounds];
+    surface.material=NSVisualEffectMaterialSheet;
+    surface.blendingMode=NSVisualEffectBlendingModeBehindWindow;
+    sheet.contentView=surface;
+    return surface;
+}
 
 #import "GraphView.h"
 #import "Worker.h"
@@ -152,13 +134,13 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     strip.distribution=NSStackViewDistributionFillEqually;
     strip.alignment=NSLayoutAttributeCenterY;
     strip.spacing=8;
-    place(hero,strip,203,22,-18,70);
+    place(hero,strip,245,4,-14,70);
     for(NSArray *item in @[@[@"Recordings",@"recordings"],@[@"Readings",@"readings"],@[@"Sample data",@"size"]]) {
-        NSView *cell=panel(rgb(0x1c4546),12);
+        NSView *cell=[NSView new];
         [strip addArrangedSubview:cell];
         [cell.heightAnchor constraintEqualToConstant:70].active=YES;
-        NSTextField *label=text(item[0],12,NSFontWeightMedium,rgb(0xbcd4d2));
-        NSTextField *value=text(summary[item[1]],19,NSFontWeightSemibold,mint());
+        NSTextField *label=text(item[0],12,NSFontWeightMedium,muted());
+        NSTextField *value=text(summary[item[1]],19,NSFontWeightSemibold,ink());
         label.alignment=NSTextAlignmentCenter;
         value.alignment=NSTextAlignmentCenter;
         value.toolTip=[NSString stringWithFormat:@"%@  %@",item[0],value.stringValue];
@@ -172,11 +154,11 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (BOOL)isFlipped { return YES; }
 @end
 
-@interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate>
+@interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate,NSToolbarDelegate>
 @property(nonatomic,strong) NSDictionary *device,*data,*info,*storageTotals;
 @property(nonatomic,strong) NSArray *meters,*entries,*records;
 @property(nonatomic,strong) NSString *status,*savedCSV;
-@property(nonatomic) NSInteger initial,formatIndex;
+@property(nonatomic) NSInteger initial;
 @property(nonatomic,strong) KMUSBMonitor *usbMonitor;
 @property(nonatomic,strong) NSTimer *usbFallback;
 @property(nonatomic) NSUInteger usbRevision;
@@ -186,13 +168,12 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic,strong) NSWindow *progressSheet;
 @property(nonatomic,strong) NSProgressIndicator *bar,*activity;
 @property(nonatomic,strong) NSTextField *phase,*percent,*countText,*timing;
-@property(nonatomic,strong) NSButton *cancelButton,*confirmButton,*refreshButton,*openButton;
+@property(nonatomic,strong) NSButton *cancelButton,*confirmButton;
 @property(nonatomic,strong) NSWindow *window, *sheet;
 @property(nonatomic,strong) NSView *catalogView;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
 @property(nonatomic,strong) NSButton *primary,*graphButton,*rawGraphButton;
-@property(nonatomic,strong) NSPopUpButton *format;
 @property(nonatomic,copy) NSArray<NSString *> *rows, *actions;
 @property(nonatomic,copy) NSString *back, *detailsHeading;
 @property(nonatomic,strong) NSDictionary<NSString *,NSTextField *> *detailFields;
@@ -239,7 +220,15 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.bar.indeterminate=animate;
         if(animate)[self.bar startAnimation:nil];
     }
-    if(measured) self.bar.doubleValue=(double)done/total;
+    if(measured){
+        double fraction=(double)done/total;
+        if(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion || fraction<=self.bar.doubleValue)
+            self.bar.doubleValue=fraction;
+        else [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context){
+            context.duration=.09;
+            [self.bar.animator setDoubleValue:fraction];
+        } completionHandler:nil];
+    }
     self.bar.hidden=question!=nil;
     int elapsed=(int)(now-job.started);
     NSString *time=[NSString stringWithFormat:@"%d:%02d elapsed",elapsed/60,elapsed%60];
@@ -269,7 +258,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.progressSheet=panel;
     panel.title=graph?@"Load graph":@"Export recording";panel.titleVisibility=NSWindowTitleHidden;
     panel.titlebarAppearsTransparent=YES;panel.releasedWhenClosed=NO;panel.backgroundColor=paper();
-    NSView *root=panel.contentView;
+    NSView *root=sheetSurface(panel);
     place(root,text(graph?@"LOAD GRAPH":@"EXPORT RECORDING",11,NSFontWeightBold,accent()),24,4,-24,16);
     NSTextField *name=text(filename,20,NSFontWeightSemibold,ink());
     name.lineBreakMode=NSLineBreakByTruncatingMiddle;
@@ -325,8 +314,6 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         if(!self.rows.count || ![request[@"kind"] isEqual:@"devices"])
             self.primary.title=self.rows.count?@"Reading…":@"Scanning…";
         self.table.enabled=NO;
-        self.refreshButton.enabled=NO;
-        self.openButton.enabled=NO;
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
@@ -348,8 +335,6 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                     self.primary.title=self.actions.firstObject;
                     self.primary.enabled=YES;
                     self.table.enabled=YES;
-                    self.refreshButton.enabled=YES;
-                    self.openButton.enabled=YES;
                     [self.window makeFirstResponder:self.table?:self.primary];
                     return;
                 }
@@ -366,7 +351,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                         if(reply[@"entries"] || self.status.length) {
                             self.status=nil;self.savedCSV=nil;[self render];
                         }
-                        [self displayGraph:[job takeGraph] name:request[@"item"][@"filename"] sourceData:job.graphSource];
+                        [self displayGraph:[job takeGraph] name:request[@"item"][@"filename"] sourceData:job.graphSource original:job.originalLog];
                         return;
                     }
                     self.status=[NSString stringWithFormat:@"Could not open the graph. %@",error?:@"No readings received."];
@@ -394,7 +379,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                         self.initial=match==NSNotFound?0:(NSInteger)match;
                     } else {
                         [self acceptCatalog:reply];
-                        self.devices=NO;self.initial=0;self.formatIndex=0;
+                        self.devices=NO;self.initial=0;
                     }
                 }
                 [self render];
@@ -452,8 +437,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)transferRecording:(BOOL)graph rawGraph:(BOOL)rawGraph {
     if(self.selection<0 || self.selection>=(NSInteger)self.entries.count)return;
     self.loadTicket++;
-    self.initial=self.selection;self.formatIndex=self.format.indexOfSelectedItem;
-    BOOL csv=graph || !self.formatIndex;
+    self.initial=self.selection;
+    BOOL csv=!rawGraph;
     NSDictionary *item=self.entries[self.initial];
     if(csv && [item[@"interval_ms"] integerValue]<=0) {
         self.status=@"The meter did not save a valid interval. Try Raw JSON.";
@@ -594,7 +579,6 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         [self scan];
     } else if([action isEqual:@"Back"] || [action isEqual:@"Browse Storage"]) {
         self.initial=MAX(0,self.selection);
-        if(self.format)self.formatIndex=self.format.indexOfSelectedItem;
         self.storage=!self.storage;
         [self render];
     }
@@ -615,17 +599,20 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.catalogView=nil;
         if(self.usbPending)[self scheduleUSBCheck:0];
         self.window.acceptsMouseMovedEvents=NO;
-        self.window.title=@"KM003C Offline Recordings";
+        [self updateToolbar];
         [self.window makeFirstResponder:self.table?:self.primary];
     } else [self navigate:self.back];
 }
-- (void)displayGraph:(KMGraph)g name:(NSString *)name sourceData:(NSData *)source {
+- (void)displayGraph:(KMGraph)g name:(NSString *)name sourceData:(NSData *)source original:(NSString *)original {
     if(!self.catalogView){
         self.catalogView=self.window.contentView;
     }
     KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceData:source];
     self.window.contentView=graph;
-    self.window.title=[(g.rawMeter?@"Raw Graph — ":source?@"CSV Preview — ":@"CSV Graph — ") stringByAppendingString:name];
+    graph.originalLog=original;
+    self.window.title=name;
+    self.window.subtitle=g.rawMeter?@"Raw meter samples":source?@"CSV preview":@"CSV graph";
+    [self updateToolbar];
     self.window.acceptsMouseMovedEvents=YES;
     [self.window makeFirstResponder:graph];
 }
@@ -657,7 +644,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
                     alert.messageText=@"Could not open graph";alert.informativeText=issue;
                     [alert addButtonWithTitle:@"OK"];
                     [alert beginSheetModalForWindow:self.window completionHandler:nil];
-                }else [self displayGraph:owned name:url.lastPathComponent sourceData:nil];
+                }else [self displayGraph:owned name:url.lastPathComponent sourceData:nil original:nil];
             });
         }
     });
@@ -695,7 +682,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [self navigate:self.actions[i]];
 }
 - (void)onDoubleClick:(id)sender {
-    if(self.table.clickedRow>=0 && self.primary.enabled) [self onButton:self.primary];
+    if(self.table.clickedRow<0 || self.job)return;
+    if(self.graphButton)[self viewRecording:self.graphButton];
+    else if(self.primary.enabled)[self onButton:self.primary];
 }
 - (void)copyDetails:(NSButton *)sender {
     NSPasteboard *pasteboard=NSPasteboard.generalPasteboard;
@@ -714,7 +703,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.sheet=sheet;
     sheet.title=title;sheet.titleVisibility=NSWindowTitleHidden;
     sheet.titlebarAppearsTransparent=YES;sheet.releasedWhenClosed=NO;sheet.backgroundColor=paper();
-    NSView *root=sheet.contentView;
+    NSView *root=sheetSurface(sheet);
     NSImageView *icon=[NSImageView imageViewWithImage:NSApp.applicationIconImage];
     icon.imageScaling=NSImageScaleProportionallyUpOrDown;
     place(root,icon,22,7,62,62);
@@ -742,7 +731,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.detailsCopyButton=detailsCopyButton;
     place(root,detailsCopyButton,22,-20,132,34);
     NSButton *done=button(@"Done",self,@selector(closeSheet:));
-    done.keyEquivalent=@"\r"; done.bezelColor=rgb(0x007568);
+    done.keyEquivalent=@"\r"; 
     place(root,done,-22,-20,102,34);
     NSButton *esc=[NSButton buttonWithTitle:@"" target:self action:@selector(closeSheet:)];
     esc.keyEquivalent=@"\033";esc.bordered=NO;[root addSubview:esc];
@@ -763,7 +752,8 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 - (void)showHistory:(id)sender {
     if(!self.aboutOpen || self.aboutView || !self.sheet)return;
     self.aboutView=self.sheet.contentView;
-    NSView *root=[[NSView alloc] initWithFrame:self.aboutView.bounds];
+    NSVisualEffectView *root=[[NSVisualEffectView alloc] initWithFrame:self.aboutView.bounds];
+    root.material=NSVisualEffectMaterialSheet;
     NSArray<NSArray *> *releases=kmMacReleases();
     place(root,text(@"What’s New",22,NSFontWeightSemibold,ink()),25,8,-20,30);
     place(root,text(@"Mac release history",13,NSFontWeightMedium,muted()),26,40,-20,20);
@@ -781,7 +771,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         BOOL installed=[self.info[@"CFBundleShortVersionString"] isEqual:entry[0]];
         NSString *version=[NSString stringWithFormat:@"Version %@   ·   Build %@%@",entry[0],entry[1],
             installed?@"   ·   Installed":@""];
-        PZCard *row=panel(installed?tone(0xd8f4ea,0x163f37):card(),14);
+        PZCard *row=panel(installed?[accent() colorWithAlphaComponent:.12]:card(),14);
         NSTextField *body=paragraph(entry[3],ink());
         body.preferredMaxLayoutWidth=width-32;
         CGFloat lines=ceil([body.cell cellSizeForBounds:NSMakeRect(0,0,width-32,CGFLOAT_MAX)].height)+4;
@@ -799,7 +789,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     back.keyEquivalent=@"\033";
     place(root,back,22,-20,148,34);
     NSButton *done=button(@"Done",self,@selector(closeSheet:));
-    done.keyEquivalent=@"\r";done.bezelColor=rgb(0x007568);
+    done.keyEquivalent=@"\r";
     place(root,done,-22,-20,102,34);
     self.sheet.contentView=root;
     [root layoutSubtreeIfNeeded];
@@ -888,8 +878,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)notice {
     self.primary.enabled=!self.job && self.selection>=0;
-    self.graphButton.enabled=self.primary.enabled;
-    self.rawGraphButton.enabled=self.primary.enabled;
+    self.graphButton.enabled=self.rawGraphButton.enabled=!self.job && self.selection>=0;
 }
 - (void)addColumn:(NSString *)key title:(NSString *)title width:(CGFloat)width {
     NSTableColumn *c=[[NSTableColumn alloc] initWithIdentifier:key];
@@ -918,18 +907,18 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         place(root,total,-290,y+2,138,20);
         y+=5;
     }else place(root,total,-26,y+2,152,20);
-    NSView *box=panel(card(),15);
-    place(root,box,24,y+32,-24,-74);
+    NSView *box=[NSView new];
+    place(root,box,12,y+32,-12,self.primary?-70:-10);
     NSScrollView *scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,650,180)];
     scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;
     scroll.borderType=NSNoBorder;scroll.drawsBackground=NO;
     place(box,scroll,8,8,-8,-8);
-    self.table=[[NSTableView alloc] initWithFrame:scroll.contentView.bounds];
+    self.table=[[KMRecordingTable alloc] initWithFrame:scroll.contentView.bounds];
+    if(self.graphButton)self.table.menu=[self recordingMenu:YES];
     self.table.style=NSTableViewStyleInset;
-    self.table.backgroundColor=card();
+    self.table.backgroundColor=NSColor.clearColor;
     self.table.rowHeight=42;
-    self.table.gridStyleMask=NSTableViewSolidHorizontalGridLineMask;
-    self.table.gridColor=NSColor.separatorColor;
+    self.table.gridStyleMask=NSTableViewGridNone;
     self.table.allowsMultipleSelection=NO;self.table.allowsEmptySelection=NO;
     self.table.columnAutoresizingStyle=NSTableViewUniformColumnAutoresizingStyle;
     self.table.target=self;self.table.doubleAction=@selector(onDoubleClick:);
@@ -954,30 +943,115 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     [self.window makeFirstResponder:self.table];
 }
 - (void)addButtons:(NSView *)root {
-    CGFloat left=22;
-    for(NSInteger i=(NSInteger)self.actions.count-1;i>0;i--) {
-        NSButton *b=button(self.actions[i],self,@selector(onButton:));
-        b.tag=i;
-        if([b.title isEqual:@"Refresh"])self.refreshButton=b;
-        if([self.actions[i] isEqual:self.back]) b.keyEquivalent=@"\033";
-        CGFloat width=MAX(86,b.intrinsicContentSize.width+8);
-        place(root,b,left,-20,width,36);
-        left+=width+6;
+    if(!self.devices && !self.storage)return;
+    self.primary=button(self.actions.firstObject,self,@selector(onButton:));
+    self.primary.keyEquivalent=@"\r";
+    place(root,self.primary,-22,-18,MAX(112,self.primary.intrinsicContentSize.width+14),36);
+}
+- (void)compareGraph:(NSSegmentedControl *)sender {
+    KMGraphView *graph=(KMGraphView *)self.window.contentView;
+    if(![graph isKindOfClass:KMGraphView.class] || !graph.originalLog)return;
+    BOOL raw=sender.selectedSegment==1;
+    if(self.job || self.window.attachedSheet || raw==graph.rawMeter){
+        sender.selectedSegment=graph.rawMeter?1:0;return;
     }
-    self.primary=button(self.actions[0],self,@selector(onButton:));
-    self.primary.tag=0;self.primary.keyEquivalent=@"\r";self.primary.bezelColor=rgb(0x007568);
-    CGFloat right=MAX(112,self.primary.intrinsicContentSize.width+14);
-    place(root,self.primary,-22,-20,right,36);
-    if(self.data[@"formats"]) {
-        self.format=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        self.format.controlSize=NSControlSizeLarge;
-        self.format.font=[NSFont systemFontOfSize:13];
-        [self.format addItemsWithTitles:self.data[@"formats"]];
-        [self.format selectItemAtIndex:[self.data[@"format"] integerValue]];
-        self.format.accessibilityLabel=@"Export format";
-        self.format.toolTip=@"CSV counts Wh and Ah in both directions and skips abrupt counter jumps. Raw JSON keeps the original signs.";
-        place(root,self.format,-right-30,-20,168,36);
+    self.loadTicket++;
+    KMJob *job=[KMJob new];self.job=job;
+    NSString *log=graph.originalLog;
+    sender.enabled=NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSDictionary *result=[job execute:@{@"kind":@"compareGraph",@"rawLog":log,@"rawGraph":@(raw)}];
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.job=nil;sender.enabled=YES;
+            if(self.finished){[NSApp terminate:nil];return;}
+            if(self.window.contentView!=graph)return;
+            if(result[@"error"] || !job.graphSource){
+                sender.selectedSegment=graph.rawMeter?1:0;
+                NSAlert *alert=[NSAlert new];
+                alert.messageText=@"Could not switch graphs";
+                alert.informativeText=result[@"error"]?:@"No samples available.";
+                [alert beginSheetModalForWindow:self.window completionHandler:nil];
+                return;
+            }
+            [graph replaceSeries:[job takeGraph] source:job.graphSource];
+            self.window.subtitle=raw?@"Raw meter samples":@"CSV preview";
+        });
+    });
+}
+- (void)refreshMeter:(id)sender {
+    if(self.job || self.catalogView || self.window.attachedSheet)return;
+    if(self.devices)[self scan];
+    else [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
+}
+- (void)storagePage:(id)sender { [self navigate:@"Browse Storage"]; }
+- (void)exportItem:(NSMenuItem *)sender {
+    if(self.job || self.catalogView || self.window.attachedSheet || self.devices || self.storage)return;
+    [self transferRecording:NO rawGraph:sender.tag==1];
+}
+- (void)rowGraph:(NSMenuItem *)sender {
+    [self viewRecording:sender.tag?self.rawGraphButton:self.graphButton];
+}
+- (NSMenu *)recordingMenu:(BOOL)context {
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@"Export"];
+    NSArray *names=@[@"Export CSV…",@"Export Raw JSON…",@"View Graph",@"Raw Graph"];
+    NSArray *symbols=@[@"tablecells",@"curlybraces",@"chart.xyaxis.line",@"waveform"];
+    for(NSInteger i=context?3:1;i>=0;i--){
+        if(i==1 && context)[menu addItem:NSMenuItem.separatorItem];
+        NSInteger k=i^1;
+        NSMenuItem *item=[menu addItemWithTitle:names[k] action:k>1?@selector(rowGraph:):@selector(exportItem:) keyEquivalent:@""];
+        item.target=self;item.tag=k%2;item.image=symbol(symbols[k],14);
     }
+    return menu;
+}
+- (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
+    NSMutableArray *items=[NSMutableArray array];
+    if(!self.devices || self.catalogView)[items addObject:@"Back"];
+    [items addObject:NSToolbarFlexibleSpaceItemIdentifier];
+    [items addObject:@"Open CSV"];
+    if(!self.catalogView){
+        if(!self.storage)[items addObject:@"Refresh"];
+        if(!self.devices && !self.storage){
+            [items addObject:@"Storage"];
+            if(self.rows.count)[items addObjectsFromArray:@[NSToolbarSpaceItemIdentifier,@"Export"]];
+        }
+    }
+    return items;
+}
+- (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
+    return [self toolbarDefaultItemIdentifiers:toolbar];
+}
+- (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)key willBeInsertedIntoToolbar:(BOOL)flag {
+    NSDictionary *images=@{@"Back":@"chevron.left",@"Open CSV":@"folder",@"Refresh":@"arrow.clockwise",
+                           @"Storage":@"internaldrive",@"Export":@"square.and.arrow.up"};
+    if(!images[key])return nil;
+    NSToolbarItem *item;
+    if([key isEqual:@"Export"]){
+        NSMenuToolbarItem *export=[[NSMenuToolbarItem alloc] initWithItemIdentifier:key];
+        export.menu=[self recordingMenu:NO];
+        item=export;
+    }else{
+        item=[[NSToolbarItem alloc] initWithItemIdentifier:key];
+        item.navigational=[key isEqual:@"Back"];
+        item.target=self;
+        item.action=item.navigational?@selector(onClose:):[key isEqual:@"Refresh"]?@selector(refreshMeter:):
+                    [key isEqual:@"Storage"]?@selector(storagePage:):@selector(openCSV:);
+    }
+    item.label=key;item.image=symbol(images[key],16);
+    item.toolTip=item.navigational?(self.catalogView?@"Back":self.back):[key isEqual:@"Open CSV"]?@"Open CSV (⌘O)":key;
+    return item;
+}
+- (BOOL)validateToolbarItem:(NSToolbarItem *)item {return !self.job && !self.window.attachedSheet;}
+- (void)updateToolbar {
+    NSString *page=self.catalogView?@"Graph":self.devices?@"USB Meters":self.storage?@"Meter Storage":@"Recordings";
+    if(!self.catalogView){
+        self.window.title=page;self.window.subtitle=@"";
+    }
+    if([self.window.toolbar.identifier isEqual:page] &&
+       [[self.window.toolbar.items valueForKey:@"itemIdentifier"] isEqual:[self toolbarDefaultItemIdentifiers:self.window.toolbar]])return;
+    NSToolbar *toolbar=[[NSToolbar alloc] initWithIdentifier:page];
+    toolbar.delegate=self;
+    toolbar.displayMode=NSToolbarDisplayModeIconOnly;
+    self.window.toolbar=toolbar;
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)notice {
     self.info=NSBundle.mainBundle.infoDictionary;
@@ -1000,7 +1074,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     NSWindowStyleMask mask=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
     self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638) styleMask:mask backing:NSBackingStoreBuffered defer:NO];
     self.window.title=@"KM003C Offline Recordings";
-    self.window.titlebarAppearsTransparent=YES;self.window.titleVisibility=NSWindowTitleHidden;
+    self.window.toolbarStyle=NSWindowToolbarStyleUnified;
     self.window.contentMinSize=NSMakeSize(710,580);
     self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary;
     self.window.delegate=self;self.window.releasedWhenClosed=NO;
@@ -1016,7 +1090,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 }
 - (void)render {
     self.table.delegate=nil;self.table.dataSource=nil;
-    self.table=nil;self.format=nil;self.refreshButton=nil;self.graphButton=nil;self.rawGraphButton=nil;
+    self.table=nil;self.primary=nil;self.graphButton=nil;self.rawGraphButton=nil;
     self.window.contentView=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
@@ -1031,62 +1105,45 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         NSMutableDictionary *data=[@{@"status":self.storage?@"":(self.status?:@""),
             @"savedCSV":self.savedCSV?:@"",@"records":self.records,
             @"meter":[@"POWER-Z KM003C · " stringByAppendingString:self.device[@"label"]]} mutableCopy];
-        if(!self.storage && self.rows.count) {
-            data[@"formats"]=@[@"Compatible CSV",@"Raw JSON"];
-            data[@"format"]=@(self.formatIndex);
-        }
         self.data=data;
     }
     BOOL list=self.devices?self.rows.count>1:self.rows.count>0;
     BOOL connected=!self.devices||self.rows.count>0;
     NSString *status=self.data[@"status"];
     BOOL success=[status hasPrefix:@"Saved "];
-    CGFloat banner=status.length?(success?58:98):0;
+    CGFloat banner=status.length?(success?54:98):0;
     NSView *root=self.window.contentView;
-    place(root,text(@"POWER-Z",11,NSFontWeightBold,accent()),26,3,200,16);
-    NSString *title=self.devices?@"USB meters":(self.storage?@"Meter storage":@"Recordings");
-    place(root,text(title,27,NSFontWeightBold,ink()),25,20,-285,36);
-    NSButton *open=button(@" Open CSV…",self,@selector(openCSV:));
-    self.openButton=open;
-    open.image=symbol(@"chart.xyaxis.line",14);
-    open.imagePosition=NSImageLeft;open.toolTip=@"Open a CSV graph (⌘O)";
-    place(root,open,-128,15,142,35);
-    NSButton *about=button(@" About",self,@selector(about:));
-    about.image=symbol(@"info.circle",14);
-    about.imagePosition=NSImageLeft;
-    place(root,about,-22,15,100,35);
-    NSView *hero=panel(rgb(0x103336),19);
-    place(root,hero,24,68,-24,114);
-    NSColor *light=connected?mint():rgb(0xffca7a);
-    place(hero,panel(light,4),22,22,8,8);
-    place(hero,text(connected?@"Connected":@"Disconnected",13,NSFontWeightSemibold,light),37,17,-178,20);
-    place(hero,text(@"KM003C",25,NSFontWeightBold,NSColor.whiteColor),20,40,-178,33);
+    [self updateToolbar];
+    NSView *hero=[NSView new];
+    place(root,hero,0,0,0,78);
+    NSColor *light=connected?NSColor.systemGreenColor:muted();
+    place(hero,glyph(@"circle.fill",9,light),25,19,12,12);
+    place(hero,text(connected?@"KM003C connected":@"Disconnected",16,NSFontWeightSemibold,ink()),43,13,202,24);
     NSString *detail=@"USB-C power meter";
     if(self.devices && self.rows.count==1) detail=[self.data[@"devices"] firstObject];
     if(self.devices && self.rows.count>1) detail=@"Multiple meters detected";
     if(!self.devices) detail=[[self.data[@"meter"] componentsSeparatedByString:@" · "] count]>1?
             [[self.data[@"meter"] componentsSeparatedByString:@" · "] lastObject]:@"Read-only access";
-    NSTextField *identity=text(detail,14,NSFontWeightRegular,rgb(0xc3dcd8));
+    NSTextField *identity=text(detail,13,NSFontWeightRegular,muted());
     identity.toolTip=detail;
-    place(hero,identity,22,77,self.storage?171:-178,21);
+    place(hero,identity,43,39,self.storage?194:-24,21);
     if(self.storage)kmStorageTotals(hero,self.storageTotals);
-    else place(hero,[[PZMeter alloc] initWithFrame:NSZeroRect],-22,4,136,106);
     if(status.length) {
-        NSColor *color=success?accent():tone(0x963623,0xffbaa6);
-        NSView *notice=panel(success?tone(0xd8f4ea,0x163f37):tone(0xffe6dd,0x482922),12);
-        place(root,notice,24,194,-24,banner-10);
+        NSColor *color=success?NSColor.systemGreenColor:NSColor.systemOrangeColor;
+        NSView *notice=panel([color colorWithAlphaComponent:.10],13);
+        place(root,notice,24,78,-24,banner-10);
         place(notice,glyph(success?@"checkmark.circle.fill":@"exclamationmark.triangle.fill",16,color),12,12,22,22);
-        NSTextField *message=paragraph(status,color);
+        NSTextField *message=paragraph(status,ink());
         message.toolTip=status;
         BOOL canView=success && [self.data[@"savedCSV"] length];
         place(notice,message,43,9,canView?-169:-12,-5);
         if(canView)place(notice,button(@"View Saved CSV",self,@selector(openLastCSV:)),-10,6,149,35);
     }
     [self addButtons:root];
-    if(list) [self addList:root top:203+banner];
+    if(list) [self addList:root top:88+banner];
     else {
         NSView *box=panel(card(),16);
-        place(root,box,24,199+banner,-24,-74);
+        place(root,box,24,88+banner,-24,-74);
         NSString *headline=!connected?@"Connect your meter":(self.devices?@"Ready to read":@"No saved recordings");
         NSString *body=!connected?@"Connect the HID/PC port to your Mac with a USB data cable. The meter will appear automatically.":
             (self.devices?@"Choose List Recordings to see the sessions saved on this meter. Your data stays on your Mac.":

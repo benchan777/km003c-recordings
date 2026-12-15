@@ -1,18 +1,20 @@
-KM003C Offline Recordings for Mac 1.16.0
+KM003C Offline Recordings for Mac 2.0.0
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
    Finish the active session on the meter and quit PowerScope or other meter apps.
 3. Recordings open automatically when one meter is detected. With multiple
    meters, select a meter and click List Recordings.
-4. Select a recording, choose Compatible CSV or Raw JSON, then click Export and pick where to
-   save it. Choose Back to Devices to switch back to the meter picker.
+4. Select a recording, open Export in the toolbar, choose CSV or raw JSON and pick where to
+   save it. Use the Back arrow to switch back to the meter picker.
 
 Choose Y-axis > Edit Limits to set both limits for a visible measurement. Use + or − to zoom
 vertically. Time zoom and pan preserve the chosen limits. Full Range temporarily
 shows all readings. Restore Limits returns to the custom limits. Auto All resets all
 measurements. These settings apply only to the open graph and leave exports unchanged.
 
+Right-click a row for export and graph actions. Switch between Raw and Processed
+without reading the meter again. The original stays in memory until you leave the graph.
 Choose Raw Graph to inspect the stored samples including any Wh drops.
 View Graph previews the exported CSV. Click the change button to visit
 each likely counter break or reversal. Save CSV from either view and open the file to verify

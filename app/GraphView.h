@@ -100,6 +100,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     int _resetCursor;
     KMChart _c;
     KMValueButton *_cards[6];
+    NSPopover *_editor;
+    NSButton *_jump;
     NSSegmentedControl *_timeZoom;
     NSPopUpButton *_axisButton;
     NSMenuItem *_rangeItem;
@@ -115,6 +117,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     double _panStart,_left,_right;
 }
 @property(nonatomic,strong,readonly) NSData *sourceData;
+@property(nonatomic,strong) NSSegmentedControl *mode;
+@property(nonatomic,copy) NSString *originalLog;
+- (void)replaceSeries:(KMGraph)graph source:(NSData *)data;
 @property(nonatomic,readonly) BOOL rawMeter;
 @property(nonatomic,copy,readonly) NSString *recordingName;
 - (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title owner:(id)owner sourceData:(NSData *)source;
@@ -128,42 +133,48 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         if(!_shown)_shown=KM_DEFAULT;
         if(_g.resetCount)_shown|=(1u<<4)|(1u<<5);
         self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-        NSButton *back=button(@"Back",owner,@selector(onClose:));
-        back.keyEquivalent=@"\033";
-        place(self,back,15,9,83,35);
-        NSTextField *file=text(_rawMeter?[@"Raw · " stringByAppendingString:title]:title,18,NSFontWeightSemibold,rgb(0xf5f8fd));
-        file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
-        place(self,file,112,14,_g.resetCount?-481:(source?-291:-157),26);
+        if(source){
+            self.mode=[NSSegmentedControl segmentedControlWithLabels:@[@"Processed",@"Raw"]
+                trackingMode:NSSegmentSwitchTrackingSelectOne target:owner action:@selector(compareGraph:)];
+            self.mode.selectedSegment=_rawMeter?1:0;
+            self.mode.accessibilityLabel=@"Graph data";
+            [self.mode setToolTip:@"Preview the corrected CSV" forSegment:0];
+            [self.mode setToolTip:@"Original signed meter samples" forSegment:1];
+            place(self,self.mode,18,10,184,30);
+        }else{
+            place(self,glyph(@"doc.text",16,pale()),19,14,20,20);
+            NSTextField *file=text(title,16,NSFontWeightSemibold,NSColor.labelColor);
+            file.toolTip=title;file.lineBreakMode=NSLineBreakByTruncatingMiddle;
+            place(self,file,47,13,-18,24);
+        }
         if(_g.resetCount){
             NSString *label=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
                              _g.resetCount,_g.resetCount==1?@"":@"s"];
-            NSButton *jump=button(label,self,@selector(jumpReset:));
+            NSButton *jump=_jump=button(label,self,@selector(jumpReset:));
             jump.toolTip=@"Jump to each counter break or reversal. Raw Graph shows the meter readings. CSV counts Wh and Ah in both directions.";
-            place(self,jump,-285,9,190,35);
+            place(self,jump,-152,8,190,35);
         }
         if(source){
             _sourceData=source;_recordingName=[title copy];
             NSButton *save=button(@"Save CSV…",owner,@selector(saveGraphCSV:));
             save.keyEquivalent=@"s";save.keyEquivalentModifierMask=NSEventModifierFlagCommand;
             save.toolTip=@"Save all readings without downloading again (⌘S)";
-            place(self,save,-150,9,130,35);
+            place(self,save,-17,8,130,35);
         }
-        place(self,button(@"Open CSV…",owner,@selector(openCSV:)),-15,9,131,35);
-
         NSStackView *stack=[[NSStackView alloc] init];
         stack.orientation=NSUserInterfaceLayoutOrientationHorizontal;
         stack.distribution=NSStackViewDistributionFillEqually;
         stack.alignment=NSLayoutAttributeCenterY;
         stack.spacing=5;
-        place(self,stack,17,56,-17,65);
+        place(self,stack,17,48,-17,61);
         for(int k=0;k<6;k++){
             int col=kmOrder[k];
-            KMValueButton *b=[[KMValueButton alloc] initWithFrame:NSMakeRect(0,0,125,65)];
+            KMValueButton *b=[[KMValueButton alloc] initWithFrame:NSMakeRect(0,0,125,61)];
             b.title=@"";b.bordered=NO;b.tag=col;b.target=self;b.action=@selector(metric:);
             b.translatesAutoresizingMaskIntoConstraints=NO;
             [b setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
             [stack addArrangedSubview:b];_cards[col]=b;
-            [b.heightAnchor constraintEqualToConstant:65].active=YES;
+            [b.heightAnchor constraintEqualToConstant:61].active=YES;
         }
         // Keep both groups stationary as the range and selection change.
         _axisButton=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
@@ -174,7 +185,17 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         _rangeItem=[_axisButton.menu addItemWithTitle:@"Full Range" action:@selector(toggleRange:) keyEquivalent:@""];
         _rangeItem.target=self;
         _axisButton.toolTip=@"Adjust vertical limits or change the scale";
-        place(self,_axisButton,-173,130,96,28);
+        NSView *controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,266,40)];
+        NSView *surface=controls;
+        if(@available(macOS 26.0,*)){
+            NSGlassEffectView *glass=[[NSGlassEffectView alloc] initWithFrame:controls.bounds];
+            glass.cornerRadius=20;
+            glass.contentView=controls;
+            surface=glass;
+            _axisButton.bordered=NO;
+        }
+        place(self,surface,-16,115,266,40);
+        place(controls,_axisButton,7,6,101,28);
         _timeZoom=[NSSegmentedControl segmentedControlWithLabels:@[@"−",@"+",@"Reset"]
             trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(timeZoom:)];
         _timeZoom.segmentStyle=NSSegmentStyleRounded;
@@ -184,11 +205,25 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         [_timeZoom setToolTip:@"Zoom out on the timeline (−)" forSegment:0];
         [_timeZoom setToolTip:@"Zoom in on the timeline (+)" forSegment:1];
         [_timeZoom setToolTip:@"Show the entire timeline (0)" forSegment:2];
-        place(self,_timeZoom,-17,130,144,28);
+        place(controls,_timeZoom,-9,6,146,28);
         if(_rawMeter && _g.resetCount)[self toggleRange:nil];
         else [self refresh:YES];
     }
     return self;
+}
+// Both series originate in the same immutable USB snapshot. Keep time and
+// selection aligned, but never apply positive limits to signed meter data.
+- (void)replaceSeries:(KMGraph)graph source:(NSData *)data {
+    graph.start=_g.start;graph.span=_g.span;graph.selected=_g.selected;
+    kmFree(&_g);_g=graph;_sourceData=data;_rawMeter=graph.rawMeter;
+    _mode.selectedSegment=_rawMeter?1:0;
+    _jump.title=[NSString stringWithFormat:@"%@ · %d change%@ ↗",_rawMeter?@"Raw":@"Adjusted",
+                 _g.resetCount,_g.resetCount==1?@"":@"s"];
+    _fullRange=_rawMeter && _g.resetCount;
+    memset(_limits,0,sizeof _limits);
+    for(int i=0;i<6;i++)_overview[i]=nil;
+    [self refresh:YES];
+    [self.window makeFirstResponder:self];
 }
 - (void)dealloc {kmFree(&_g);}
 - (BOOL)isFlipped{return YES;}
@@ -240,7 +275,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [self.window makeFirstResponder:self];
 }
 - (void)endLimits:(id)sender {
-    [self.window endSheet:self.window.attachedSheet];
+    [_editor close];
     [self.window makeFirstResponder:self];
 }
 - (BOOL)readLimits:(int)col into:(KMLimits *)out {
@@ -282,19 +317,21 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _maximum[col].stringValue=kmLimitText(r.high);
 }
 - (void)editLimits:(id)sender {
-    if(self.window.attachedSheet)return;
+    if(self.window.attachedSheet || _editor.shown)return;
     [self prepareChart];
     KMChart automatic=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
     _clearHidden=NO;
     for(int i=0;i<6;i++){_minimum[i]=nil;_maximum[i]=nil;}
     CGFloat height=173+40*automatic.count;
-    NSWindow *sheet=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,570,height)
-        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-    sheet.title=@"Y-axis limits";sheet.titleVisibility=NSWindowTitleHidden;
-    sheet.titlebarAppearsTransparent=YES;sheet.releasedWhenClosed=NO;
-    sheet.appearance=self.appearance;sheet.backgroundColor=rgb(0x192330);
-    NSView *root=sheet.contentView;
-    place(root,text(sheet.title,20,NSFontWeightSemibold,NSColor.whiteColor),23,0,500,27);
+    NSViewController *controller=[NSViewController new];
+    NSView *root=[[NSView alloc] initWithFrame:NSMakeRect(0,0,570,height)];
+    controller.view=root;
+    root.appearance=self.appearance;
+    _editor=[NSPopover new];
+    _editor.behavior=NSPopoverBehaviorTransient;
+    _editor.animates=!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    _editor.contentViewController=controller;
+    place(root,text(@"Y-axis limits",18,NSFontWeightSemibold,NSColor.labelColor),23,5,500,25);
     place(root,text(@"Set both limits or leave both blank for auto. Use − and + to zoom vertically.",13,NSFontWeightRegular,pale()),23,32,530,22);
     NSString *headings[]={@"Measurement",@"Minimum",@"Maximum"};
     for(int j=0;j<3;j++)place(root,text(headings[j],12,NSFontWeightSemibold,pale()),j?158+(j-1)*116:23,65,110,18);
@@ -330,10 +367,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSButton *cancel=button(@"Cancel",self,@selector(endLimits:));cancel.keyEquivalent=@"\033";
     NSButton *apply=button(@"Apply",self,@selector(applyLimits:));apply.keyEquivalent=@"\r";
     place(root,all,19,-18,100,35);place(root,cancel,-120,-18,94,35);place(root,apply,-19,-18,96,35);
-    [self.window beginSheet:sheet completionHandler:^(NSModalResponse response){
-        for(int i=0;i<6;i++){self->_minimum[i]=nil;self->_maximum[i]=nil;}
-        self->_axisError=nil;
-    }];
+    [_editor showRelativeToRect:_axisButton.bounds ofView:_axisButton preferredEdge:NSRectEdgeMinY];
 }
 - (void)metric:(NSButton *)b {
     unsigned bit=1u<<b.tag;
@@ -355,7 +389,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)keyDown:(NSEvent *)e {
     NSString *key=e.charactersIgnoringModifiers;
-    if(e.keyCode==123)[self step:-1];
+    if(e.keyCode==53)[self.window performClose:nil];
+    else if(e.keyCode==123)[self step:-1];
     else if(e.keyCode==124)[self step:1];
     else if([key isEqual:@"+"]||[key isEqual:@"="])[self zoomIn:nil];
     else if([key isEqual:@"-"])[self zoomOut:nil];
@@ -621,7 +656,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     CGFloat left=x>NSMidX(self.plot)?x-width-12:x+12;
     CGFloat top=_c.y+10;
     NSRect box=NSMakeRect(left,top,width,height);
-    fill(box,9,[rgb(0x080e16) colorWithAlphaComponent:.95]);kmOutline(box,9,rgb(0x475363),1);
+    BOOL contrast=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    BOOL solid=contrast || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    fill(box,14,[rgb(0x080e16) colorWithAlphaComponent:solid?1:.94]);
+    kmOutline(box,14,contrast?pale():rgb(0x475363),1);
     KMRow row=_g.rows[_g.selected];
     NSString *time=[NSString stringWithFormat:@"Elapsed   %@",kmDurationText(kmSeconds(row.ms))];
     graphLabel(time,left+11,top+8,width-22,kmFit(time,width-22,12,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
@@ -642,7 +680,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [self prepareChart];
     CGFloat w=NSWidth(self.bounds),h=NSHeight(self.bounds);
     fill(self.bounds,0,rgb(0x111924));
-    fill(NSMakeRect(14,166,w-28,h-194),12,rgb(0x151f2c));
+    fill(NSMakeRect(14,161,w-28,h-189),12,rgb(0x151f2c));
     KMRow row=_g.rows[_g.selected];
     NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",kmDurationText(kmSeconds(row.ms)),_g.selected+1,_g.count];
     BOOL zoomed=_g.span<kmFull(&_g);
@@ -652,7 +690,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     CGFloat limit=w-290;
     if(!_fullRange && _c.clipped) {
         NSString *note=[NSString stringWithFormat:@"%d off scale",_c.clipped];
-        graphLabel(note,limit-100,137,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
+        graphLabel(note,limit-100,128,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
         limit-=106;
     }
     CGFloat left=18,space=limit-left-3;
@@ -660,18 +698,18 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(space>=520) {
         // Fixed columns keep the values stationary as the cursor moves.
         CGFloat cell=MIN(122,floor((space-224)/3)),x=left+space-cell*3;
-        graphLabel(readout,left,136,x-left-10,kmFit(readout,x-left-10,13,10),
+        graphLabel(readout,left,127,x-left-10,kmFit(readout,x-left-10,13,10),
                    NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
         for(int i=0;i<3;i++,x+=cell) {
-            graphLabel(labels[i],x,127,cell-5,11,NSFontWeightMedium,pale(),NSTextAlignmentRight);
-            graphLabel(values[i],x,142,cell-5,kmFit(values[i],cell-5,13,9),
+            graphLabel(labels[i],x,118,cell-5,11,NSFontWeightMedium,pale(),NSTextAlignmentRight);
+            graphLabel(values[i],x,133,cell-5,kmFit(values[i],cell-5,13,9),
                        NSFontWeightSemibold,i==2?widthColor:rgb(0xe1eaf6),NSTextAlignmentRight);
         }
     } else {
         // A second line clears the zoom buttons and off-scale count on small windows.
         NSString *range=[NSString stringWithFormat:@"Start %@   ·   End %@   ·   Width %@",values[0],values[1],values[2]];
-        graphLabel(readout,left,127,space,kmFit(readout,space,12,9),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
-        graphLabel(range,left,144,space,kmFit(range,space,12,9),NSFontWeightMedium,widthColor,NSTextAlignmentLeft);
+        graphLabel(readout,left,118,space,kmFit(readout,space,12,9),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+        graphLabel(range,left,135,space,kmFit(range,space,12,9),NSFontWeightMedium,widthColor,NSTextAlignmentLeft);
     }
     [self drawAxes];
     for(int k=0;k<_c.count;k++){

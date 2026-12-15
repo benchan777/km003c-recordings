@@ -1,0 +1,30 @@
+name: Mac UI
+on:
+  push:
+    paths: ['app/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  appkit:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Apple Silicon UI and icon
+        working-directory: app
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          bash compile-icon.sh "$RUNNER_TEMP/ui" "$RUNNER_TEMP/Icon.plist"
+          clang -arch arm64 -mmacosx-version-min=12.0 -O2 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework JavaScriptCore Picker.m -o "$RUNNER_TEMP/ui/KM003COffline"
+          test "$(lipo -archs "$RUNNER_TEMP/ui/KM003COffline")" = arm64
+          node navigation.cjs
+          node smoke.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-UI
+          path: ${{ runner.temp }}/ui/

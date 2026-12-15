@@ -1,4 +1,4 @@
-# Rebuilding v1.16.0
+# Rebuilding v2.0.0
 
 The sibling km003c-rust directory contains the reconstructed v0.4.0 helper
 with the CSV, interval and progress changes applied. Its original handoff notes and patch describe
@@ -6,7 +6,7 @@ the reconstruction before this release. Build from the files as provided.
 
 Build only for Apple Silicon (arm64). Both the app and USB helper must be arm64 only.
 
-On an Apple Silicon Mac with Xcode Command Line Tools and Rust 1.97 or newer, run these
+On an Apple Silicon Mac with Xcode 26 or newer (macOS SDK 26+) and Rust 1.97 or newer, run these
 commands from the app directory. Node.js is only needed for the smoke test.
 
     rustup target add aarch64-apple-darwin
