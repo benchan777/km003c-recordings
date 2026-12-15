@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "1.7.0",
+            11,
+            "Meter totals and faster downloads",
+            "CSV and graphs use the meter’s saved energy and capacity, with its summary on the last row. USB downloads use smaller blocks. If the last reading differs from the summary, you can review both before saving raw JSON.",
+        ),
+        Release(
             "1.6.0",
             10,
             "Positive readings",

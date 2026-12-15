@@ -23,7 +23,7 @@ object Bridge {
         System.loadLibrary("kmphone")
     }
 
-    external fun read(fd: Int, key: String, raw: Boolean, transfer: MeterTransfer): ByteArray
+    external fun read(fd: Int, key: String, raw: Boolean, blocks: Boolean, transfer: MeterTransfer): ByteArray
 }
 
 data class Recording(
@@ -126,6 +126,19 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     var pendingSave by mutableStateOf<ExportDocument?>(null)
         private set
 
+    class RawReview(val recording: Recording, val totals: MeterTotals, val bytes: ByteArray, val custom: Boolean)
+
+    var review by mutableStateOf<RawReview?>(null)
+        private set
+
+    fun resolveReview(accept: Boolean) {
+        val pending = review ?: return
+        review = null
+        if (accept) runTask("Saving raw JSON…") {
+            save(pending.recording, true, pending.bytes, pending.custom)
+        } else resumeCatalog()
+    }
+
     var change by mutableStateOf<Change?>(null)
         private set
 
@@ -183,7 +196,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     private var deferredCatalog = false
 
     private fun resumeCatalog() {
-        if (deferredCatalog && pendingSave == null && status == null && graph == null) {
+        if (deferredCatalog && pendingSave == null && review == null && status == null && graph == null) {
             deferredCatalog = false
             if (granted) sync(true)
         }
@@ -246,7 +259,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             if (next == null) {
                 if (refresh) problem = "No KM003C found. Check the cable and use the HID/PC port."
             } else if (allowed) {
-                if (status == null && pendingSave == null && graph == null) load(next)
+                if (status == null && pendingSave == null && review == null && graph == null) load(next)
                 else deferredCatalog = true
             } else if (!allowed && refresh) {
                 awaiting = next.deviceName
@@ -265,7 +278,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun runTask(label: String, job: suspend () -> Unit) {
-        if (status != null || pendingSave != null) return
+        if (status != null || pendingSave != null || review != null) return
         status = label
         problem = null
         viewModelScope.launch {
@@ -276,11 +289,7 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: LinkageError) {
                 problem = "Could not load the ARM64 USB library. " + e.message
             } catch (e: Exception) {
-                val msg = e.message ?: "Failed to read recording."
-                problem =
-                    if (msg.contains("final accumulators"))
-                        "Raw JSON requires matching final counters. Choose CSV to calculate totals from the samples."
-                    else msg
+                problem = e.message ?: "Failed to read recording."
             } finally {
                 status = null
                 transfer = null
@@ -308,7 +317,9 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                                     "Could not open the meter. Reconnect and allow USB access."
                                 )
                         try {
-                            Bridge.read(connection.fileDescriptor, key, raw, monitor)
+                            // Retry from byte zero on a new connection using the original reader.
+                            val blocks = key.isNotEmpty() && attempt == 0
+                            Bridge.read(connection.fileDescriptor, key, raw, blocks, monitor)
                         } finally {
                             connection.close()
                         }
@@ -319,11 +330,10 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) {
                 monitor.checkActive()
                 val msg = e.message.orEmpty()
-                if (
-                    attempt == 1 ||
-                        !(msg.contains("timeout", true) || msg.contains("timed out", true))
-                )
-                    throw e
+                val timeout = msg.contains("timeout", true) || msg.contains("timed out", true)
+                val refused = key.isNotEmpty() &&
+                    (msg.contains("was rejected", true) || msg.contains("is not readable", true))
+                if (attempt == 1 || !(timeout || refused)) throw e
                 status = "Retrying USB transfer…"
                 monitor.update("Retrying USB transfer…")
                 repeat(10) {
@@ -396,12 +406,18 @@ class MeterModel(private val app: Application) : AndroidViewModel(app) {
                         error("Recordings are still changing. Finish recording and select again.")
                     }
                 }
+            monitor.checkActive()
+            val totals = checkNotNull(monitor.totals) { "Missing meter totals. Try again." }
+            if (raw && totals.last != totals.summary) {
+                review = RawReview(r, totals, bytes, custom)
+                return@runTask
+            }
             val content =
                 if (raw) bytes
                 else
                     withContext(Dispatchers.Default) {
                         monitor.update("Converting to CSV", 0, r.count)
-                        compatibleCSV(Samples(bytes, r.count), r.ms) { fraction ->
+                        compatibleCSV(Samples(bytes, r.count, totals.summary), r.ms) { fraction ->
                             monitor.checkActive()
                             monitor.update(
                                 "Converting to CSV",

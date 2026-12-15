@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 
 /** Little-endian records returned by OfflineLog.to_bytes after USB validation. */
-class Samples(bytes: ByteArray, val count: Int) {
+class Samples(bytes: ByteArray, val count: Int, private val summary: Counters? = null) {
     private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
 
     init {
@@ -25,29 +25,27 @@ class Samples(bytes: ByteArray, val count: Int) {
     private fun compact(x: Double) =
         BigDecimal(x, precision).setScale(12, HALF_UP).stripTrailingZeros().toPlainString()
 
-    private fun total(x: Double) = BigDecimal(x).setScale(6, HALF_UP).toPlainString()
+    // Micro-units are exact. Widen before taking the magnitude of Int.MIN_VALUE.
+    private fun total(raw: Int) = BigDecimal.valueOf(abs(raw.toLong()), 6).toPlainString()
 
     fun write(out: Writer, ms: Int, progress: (Float) -> Unit = {}) {
         require(ms in 1..255000) { "No valid interval was saved on the meter. Try Raw JSON." }
         out.write(
             "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\r\n"
         )
-        var wh = 0.0
-        var ah = 0.0
         for (i in 0 until count) {
             val v = field(i, 0) / 1e6
             val a = field(i, 1) / 1e6
-            if (i > 0) {
-                wh += v * a * ms / 3600000
-                ah += a * ms / 3600000
-            }
-            // Integrate signed samples as before. Show only the magnitude of each result.
+            // The meter can accumulate a little more after the final sample.
+            val final = if (i == count - 1) summary else null
+            val ah = total(final?.chargeUah ?: data.getInt(i * 16 + 8))
+            val wh = total(final?.energyUwh ?: data.getInt(i * 16 + 12))
             val vd = shown(abs(v))
             val ad = shown(abs(a))
             val power = compact(vd.toDouble() * ad.toDouble())
             val resistance = if (ad.signum() == 0) "0" else compact(vd.toDouble() / ad.toDouble())
             out.write(
-                "${vd.toPlainString()},${ad.toPlainString()},$power,$resistance,${total(abs(wh))},${total(abs(ah))},${i.toLong()*ms}\r\n"
+                "${vd.toPlainString()},${ad.toPlainString()},$power,$resistance,$wh,$ah,${i.toLong()*ms}\r\n"
             )
             if ((i + 1) % 256 == 0 || i + 1 == count) progress((i + 1f) / count)
         }

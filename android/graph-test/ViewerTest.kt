@@ -20,6 +20,19 @@ class ViewerTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     @Test
+    fun rawReview() {
+        val totals = MeterTotals(Counters(-1721211, -20405210), Counters(-1721221, -20405332))
+        var answer: Boolean? = null
+        rule.setContent { MaterialTheme { ConfirmRawTotals(totals) { answer = it } } }
+        rule.onNodeWithText("-1721211 µAh  ·  -20405210 µWh").assertIsDisplayed()
+        rule.onNodeWithText("-1721221 µAh  ·  -20405332 µWh").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        Assert.assertEquals(false, answer)
+        rule.onNodeWithText("Save raw JSON").performClick()
+        Assert.assertEquals(true, answer)
+    }
+
+    @Test
     fun storage() {
         val rows =
             catalog(
@@ -56,7 +69,7 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Release history").assertIsDisplayed()
+        rule.onNodeWithText("Meter totals and faster downloads").assertIsDisplayed()
         save("WhatsNew")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()

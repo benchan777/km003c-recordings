@@ -334,3 +334,12 @@ Removed the temporary transfer diagnostics. CSV, raw JSON and direct graphs stil
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.12.4.zip`
 - SHA-256 `01ec788913ce6300783f72c97a9ce9458bd0a5f478f9d56cfef7ce0d84baf102`
+
+## Android 1.7.0 · Meter totals and faster downloads
+
+CSV and graphs use the meter’s saved energy and capacity, with its summary on the last row. USB downloads use smaller blocks. If the last reading differs from the summary, you can review both before saving raw JSON.
+
+- Build 11 · `android-v1.7.0`
+- Partial · app source and viewer tests, supporting files carried forward
+- `KM003C-Android-1.7.0.apk`
+- SHA-256 `038f2ea69545e60cd97232b11a46109e92c35d36263a0d861e725513022f250c`

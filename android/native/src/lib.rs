@@ -16,10 +16,10 @@ fn catalog(entries:&[LogMetadata]) -> Vec<u8> {
     serde_json::to_vec(&items).unwrap()
 }
 
-fn selected(entries:Vec<LogMetadata>,key:&str)->Result<LogMetadata>{
-    let mut matching=entries.into_iter().filter(|m|hex::encode(m.to_bytes())==key);
+fn selected(entries:Vec<LogMetadata>,key:&str)->Result<(usize,LogMetadata)>{
+    let mut matching=entries.into_iter().enumerate().filter(|(_,m)|hex::encode(m.to_bytes())==key);
     match (matching.next(),matching.next()){
-        (Some(m),None) if m.sample_count>0 => Ok(m),
+        (Some((index,m)),None) if m.sample_count>0 => Ok((index,m)),
         _=>Err("KM_STALE".into())
     }
 }
@@ -64,7 +64,13 @@ fn metadata_json(metadata: &LogMetadata) -> serde_json::Value {
 }
 
 fn mode(raw:bool)->FinalCounters {
-    if raw { FinalCounters::RequireMatch } else { FinalCounters::RecalculateForCsv }
+    if raw { FinalCounters::PreserveForReview } else { FinalCounters::RecalculateForCsv }
+}
+
+fn totals(log:&OfflineLog)->Result<[i32;4]>{
+    let last=log.samples.last().ok_or("Empty recording.")?.raw();
+    Ok([last.charge_uah,last.energy_uwh,
+        log.metadata.final_charge_raw_uah(),log.metadata.final_energy_raw_uwh()])
 }
 
 #[cfg(target_os="android")]
@@ -75,24 +81,35 @@ mod bridge {
     use tokio::time::timeout;
     use km003c_lib::KM003C;
 
-    async fn transfer(fd:OwnedFd,key:String,raw:bool, counts:&std::cell::Cell<(usize,usize)>)->Result<Vec<u8>>{
+    async fn transfer(fd:OwnedFd,key:String,raw:bool,blocks:bool, counts:&std::cell::Cell<(usize,usize)>)->Result<(Vec<u8>,Option<[i32;4]>)>{
         let mut meter=timeout(Duration::from_secs(20),KM003C::from_android_fd(fd)).await
             .map_err(|_|"Opening the meter timed out.")?.map_err(|e|format!("Open meter: {e}"))?;
         let entries=timeout(Duration::from_secs(20),meter.request_log_metadata()).await
             .map_err(|_|"Catalog timed out.")?.map_err(|e|format!("Read catalog: {e}"))?;
-        if key.is_empty() {return Ok(catalog(&entries))}
-        let entry=selected(entries,&key)?;
+        if key.is_empty() {return Ok((catalog(&entries),None))}
+        let (index,entry)=selected(entries,&key)?;
         counts.set((0,usize::from(entry.sample_count)));
-        let download=meter.download_offline_log_with_progress(entry,mode(raw),|n,total|counts.set((n,total)));
+        let download=async {
+            let progress=|n,total|counts.set((n,total));
+            if blocks {
+                meter.download_offline_log_in_blocks(index,entry,mode(raw),progress).await
+            } else {
+                meter.download_offline_log_with_progress(entry,mode(raw),progress).await
+            }
+        };
         let log=timeout(Duration::from_secs(180),download).await
-            .map_err(|_|"Download timed out.")?.map_err(|e|format!("Download: {e}"))?;
+            .map_err(|_|"Download timed out.")?.map_err(|e|match e {
+                km003c_lib::error::KMError::Protocol(ref msg) if msg.starts_with("The selected recording changed") => "KM_STALE".into(),
+                _ => format!("Download: {e}"),
+            })?;
         drop(meter);
-        Ok(output(log,raw))
+        let counters=totals(&log)?;
+        Ok((output(log,raw),Some(counters)))
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_km003c_recordings_Bridge_read(
-        mut env:JNIEnv, _:JObject, fd:jint, selection:JString, raw:jboolean, monitor:JObject
+        mut env:JNIEnv, _:JObject, fd:jint, selection:JString, raw:jboolean, blocks:jboolean, monitor:JObject
     )->jbyteArray{
         let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Vec<u8>>{
             if fd<0 {return Err("USB connection closed.".into())}
@@ -104,13 +121,20 @@ mod bridge {
             // JNI thread, including when the meter has not sent a packet yet.
             rt.block_on(async {
                 let counts=std::cell::Cell::new((0usize,0usize));
-                let work=transfer(owned,key,raw!=0,&counts);
+                let work=transfer(owned,key,raw!=0,blocks!=0,&counts);
                 tokio::pin!(work);
                 let mut timer=tokio::time::interval(Duration::from_millis(75));
                 timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     tokio::select! {
-                        value=&mut work => return value,
+                        value=&mut work => {
+                            let (payload,counters)=value?;
+                            if let Some([q,e,fq,fe])=counters {
+                                env.call_method(&monitor,"recordTotals","(IIII)V",
+                                    &[q.into(),e.into(),fq.into(),fe.into()]).map_err(|e|e.to_string())?;
+                            }
+                            return Ok(payload)
+                        },
                         _=timer.tick() => {
                             let (done,total)=counts.get();
                             let keep=env.call_method(&monitor,"report","(II)Z",
@@ -140,7 +164,7 @@ mod tests {
         let a=metadata();
         let key=hex::encode(a.to_bytes());
         let mut b=a.clone();b.sample_count+=1;
-        assert_eq!(selected(vec![b.clone(),a.clone()],&key).unwrap(),a);
+        assert_eq!(selected(vec![b.clone(),a.clone()],&key).unwrap(),(1,a.clone()));
         assert_eq!(selected(vec![b],&key).unwrap_err(),"KM_STALE");
         assert!(selected(vec![a.clone(),a.clone()],&key).is_err());
         assert!(String::from_utf8(catalog(&[a])).unwrap().contains(&key));
@@ -156,7 +180,7 @@ mod tests {
             assert_eq!(rows[0]["ms"], u32::from(seconds)*1000);
             assert_eq!(rows[0]["limit"], 10000); assert_eq!(rows[0]["reported"], 5200);
             assert_eq!(rows[0]["key"], hex::encode(&wire));
-            let picked = selected(vec![m], rows[0]["key"].as_str().unwrap()).unwrap();
+            let (_,picked) = selected(vec![m], rows[0]["key"].as_str().unwrap()).unwrap();
             let log = OfflineLog::decode_with_counters(picked, &[0; 32], mode(false)).unwrap();
             let j: serde_json::Value = serde_json::from_slice(&output(log,true)).unwrap();
             assert_eq!(j["metadata"]["interval_ms"], rows[0]["ms"]);
@@ -169,7 +193,12 @@ mod tests {
     fn formats(){
         let mut m=metadata();m.sample_count=1;
         let data=[11900000i32,1920000,398440,4745834].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
-        assert!(OfflineLog::decode_with_counters(m.clone(),&data,mode(true)).is_err());
+        assert!(OfflineLog::decode_with_counters(m.clone(),&data,FinalCounters::RequireMatch).is_err());
+        let reviewed=OfflineLog::decode_with_counters(m.clone(),&data,mode(true)).unwrap();
+        assert_eq!(totals(&reviewed).unwrap(),[398440,4745834,m.final_charge_raw_uah(),m.final_energy_raw_uwh()]);
+        let raw:serde_json::Value=serde_json::from_slice(&output(reviewed,true)).unwrap();
+        assert_eq!(raw["metadata"]["final_energy_uwh"],m.final_energy_raw_uwh());
+        assert_eq!(raw["samples"][0]["charge_uah"],398440);
         let log=OfflineLog::decode_with_counters(m,&data,mode(false)).unwrap();
         assert_eq!(output(log.clone(),false),data);
         let j:serde_json::Value=serde_json::from_slice(&output(log,true)).unwrap();

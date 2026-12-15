@@ -225,6 +225,7 @@ private fun Home(vm: MeterModel, list: LazyListState, openCsv: () -> Unit, share
         return
     }
     LaunchedEffect(details) { if (details == null && page == "storage") page = "" }
+    vm.review?.let { ConfirmRawTotals(it.totals, vm::resolveReview) }
     vm.change?.let { ConfirmChange(it, vm::resolveChange) }
     val ready = vm.granted
     val connected = vm.meter != null
@@ -539,7 +540,7 @@ internal fun ExportSheet(r: Recording, close: () -> Unit, save: (Boolean, Boolea
             }
             Text(
                 if (mode == 1) "Raw JSON keeps signed readings and checks the meter’s final totals."
-                else "CSV shows positive values. Wh and Ah keep the original calculation.",
+                else "CSV shows positive readings and uses the meter’s Wh and Ah totals.",
                 modifier = Modifier.padding(vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -676,5 +677,25 @@ internal fun TransferDialog(transfer: MeterTransfer) {
                 Text("Cancel")
             }
         },
+    )
+}
+
+@Composable
+internal fun ConfirmRawTotals(totals: MeterTotals, resolve: (Boolean) -> Unit) {
+    fun values(c: Counters) = "${c.chargeUah} µAh  ·  ${c.energyUwh} µWh"
+    AlertDialog(
+        onDismissRequest = { resolve(false) },
+        title = { Text("Meter totals differ") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The last reading differs from the meter’s summary. Raw JSON keeps both sets of values with their original signs.")
+                Text("Last reading", style = MaterialTheme.typography.labelLarge)
+                Text(values(totals.last))
+                Text("Meter summary", style = MaterialTheme.typography.labelLarge)
+                Text(values(totals.summary))
+            }
+        },
+        confirmButton = { Button(onClick = { resolve(true) }) { Text("Save raw JSON") } },
+        dismissButton = { TextButton(onClick = { resolve(false) }) { Text("Cancel") } },
     )
 }
