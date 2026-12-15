@@ -1,4 +1,4 @@
-# Rebuilding v1.4.4
+# Rebuilding v1.5.0
 
 The sibling km003c-rust directory contains the reconstructed v0.4.0 helper
 with the v1.4.4 changes applied. Its original handoff notes and patch describe
@@ -9,9 +9,12 @@ commands from the app directory. Node.js is only needed for the smoke test.
 
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
     node smoke.cjs
+    node navigation.cjs
+    INLINE=1 node smoke.cjs
+    INLINE=1 CUSTOM_INTERVAL=1 node smoke.cjs
     bash build-mac.sh
 
 The script creates a new folder with the ad hoc signed Universal app.
-The distributed Linux cross-build uses the existing v1.4.2 native launcher
-and picker. The Mac script recompiles them from the included C and Objective-C.
-No binary patching is required.
+The distributed Linux cross-build retains the v1.4.4 USB executable and
+launcher, with the native AppKit interface rebuilt for macOS 12 and newer.
+The Mac build script compiles all three from source.

@@ -16,7 +16,7 @@ Object.assign($,{
     NSUTF8StringEncoding:4,NSDataWritingWithoutOverwriting:2,
     NSAlert:{alloc:{get init(){let pop;return {
        set accessoryView(v){pop=v.pop;}, addButtonWithTitle(){return {};},
-       get runModal(){pop.which=exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0);return 1000;}
+       get runModal(){assert(!process.env.INLINE);pop.which=exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0);return 1000;}
     };}}},
     NSView:{alloc:{initWithFrame:()=>({addSubview(v){if(v.isPopup)this.pop=v;}})}},
     NSTextField:{alloc:{initWithFrame:()=>({})}},
@@ -49,6 +49,11 @@ const ui={
             if(req.heading==="Power-Z Meters") action=count===4?"Quit":"List Recordings";
             else{
                 assert.equal(req.heading,"Saved Recordings");
+                assert.equal(req.presentation.records[1].duration,"2h 8m 0s");
+                assert.equal(req.presentation.records[1].interval,"1 s");
+                assert.equal(req.presentation.records[1].readings,"7,681");
+                assert.equal(req.presentation.records[1].name,"A02.d");
+                if(count)assert(req.detail.includes(req.presentation.status));
                 assert.equal(req.rows.length,2);assert(req.rows[1].includes("A02.d"));assert(req.rows[1].endsWith("1 s"));
                 if(count===1) assert.match(req.detail,/Export failed for A02.d.*USB disconnected/);
                 if(count===2) assert.match(req.detail,/Saved 7,681 readings to A02-converted\.csv \(1 s per reading\)\./);
@@ -56,7 +61,8 @@ const ui={
                 assert.equal(req.initial,count===0?0:1);
                 index=1;action=count++<3?"Export…":"Back to Devices";
             }
-            return JSON.stringify({action,index});
+            const format=process.env.INLINE && action==="Export…"? (exportCount===2?2:(process.env.CUSTOM_INTERVAL?1:0)):undefined;
+            return JSON.stringify({action,index,format});
         }
         assert.fail("Unhandled shell: "+cmd);
     }

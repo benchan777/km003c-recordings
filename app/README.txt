@@ -4,9 +4,9 @@ KM003C Offline Recordings for Mac
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
    Finish the active session on the meter and quit PowerScope or other meter apps.
 3. The app detects connected meters on launch. Select the meter and click
-   List Recordings. If you plug a meter in afterward, choose Refresh device list.
-4. Select a recording, choose Compatible CSV or Raw JSON, and pick where to
-   save it. Choose Devices to switch back to the meter picker.
+   List Recordings. If you plug a meter in afterward, choose Refresh.
+4. Select a recording, choose Compatible CSV or Raw JSON, then click Export and pick where to
+   save it. Choose Back to Devices to switch back to the meter picker.
 
 USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
@@ -80,3 +80,11 @@ counter evidence, and CSV with Custom Interval still allows an override.
 
 If you exported a one-second log with 10,000 ms between CSV rows, re-export it
 using Compatible CSV. Files saved with the correct custom interval are fine.
+
+Version 1.5.0 (build 12)
+Choose About in the upper right or use the application menu. Copy Details
+includes the installed version, build, macOS version and USB library.
+The window follows the Mac's light or dark appearance. Select an export
+format beside Export. Duration is the span from the first sample to the
+last. Browse Storage and double-click a recording to inspect its metadata.
+The USB protocol and CSV calculations are unchanged from 1.4.4.

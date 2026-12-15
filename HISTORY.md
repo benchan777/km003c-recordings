@@ -118,3 +118,12 @@ Fixed a mix-up between the sample limit and recording interval that could show 1
 - Source archive · reconstructed Rust lineage
 - `KM003C-Android-1.0.1.apk`
 - SHA-256 `c8fb66d02081bfa683817f54c49e495391e6429f31c0765211aa458e46ec676c`
+
+## Mac 1.5.0 · A new look and an About page
+
+Updated the meter and recording screens for light and dark mode. About shows version and build details. Browse Storage opens individual recording details.
+
+- Build 12 · `mac-v1.5.0`
+- Source archive · reconstructed Rust lineage
+- `KM003C-Offline-Recordings-Mac-v1.5.0.zip`
+- SHA-256 `ccee5fb9a50296da623d8998855ee6ee1306b06724a8d13486db88aae72424b8`

@@ -110,7 +110,7 @@ function run(argv) {
         return label+" — "+(message.length>260 ? message.slice(0,257)+"…" : message);
     }
     // Choices are data in a picker. Commands live on labeled buttons below it.
-    function picker(heading, detail, label, items, initial, buttons, back) {
+    function picker(heading, detail, label, items, initial, buttons, back, presentation) {
         const fallback = () => {
             // Preserve separate action buttons even on Macs where the accessory
             // controls cannot be initialized through the scripting bridge.
@@ -124,7 +124,7 @@ function run(argv) {
             let temp = "";
             try {
                 temp=shell(["/usr/bin/mktemp","-d","/tmp/km003c-picker.XXXXXXXX"]).trim();
-                const request={heading,detail,label,rows:items,initial,buttons,back,
+                const request={heading,detail,label,rows:items,initial,buttons,back,presentation:presentation||{},
                     icon:String(cli).replace(/\/[^/]+$/,"/../Resources/AppIcon.icns")};
                 const path=temp+"/picker.json";
                 if (!$(JSON.stringify(request)).dataUsingEncoding($.NSUTF8StringEncoding)
@@ -132,6 +132,7 @@ function run(argv) {
                     throw Error("Could not prepare the recording list.");
                 const executable=String(cli).replace(/\/[^/]+$/,"/recordings-ui");
                 const picked=JSON.parse(runPicker(executable,path));
+                if (picked.action==="Quit") return picked;
                 if (!buttons.includes(picked.action)||!Number.isInteger(picked.index)||
                     picked.index < -1 || picked.index >= Math.max(1,items.length))
                     throw Error("The recording window returned an invalid selection.");
@@ -216,6 +217,19 @@ function run(argv) {
         if (result === "Cancel") return null;
         return result === suggested ? evidence.ms : recorded;
     }
+    // The native view receives data directly, independent of fallback list text.
+    function rowInfo(item) {
+        const intervals=Math.max(0,item.sample_count-1);
+        const ms=item.interval_ms;
+        const seconds=ms>0 ? Math.floor(intervals*ms/1000) : 0;
+        const h=Math.floor(seconds/3600), m=Math.floor(seconds/60)%60, sec=seconds%60;
+        const duration=ms>0 ? (h?h+"h ":"")+(h||m?m+"m ":"")+sec+"s" : "Unknown";
+        return {name:item.filename, readings:item.sample_count.toLocaleString("en-US"),
+            interval:ms>0 ? ms/1000+" s" : "Unknown", duration,
+            size:(item.sample_count*16).toLocaleString("en-US")+" bytes",
+            limit:item.max_samples>0 ? item.max_samples.toLocaleString("en-US") : "Unknown",
+            reported:Number.isFinite(item.recorded_duration_seconds)?item.recorded_duration_seconds+" s":"Unknown"};
+    }
     function storage(entries, meter) {
         const rows = entries.map((e,i) => (i+1)+". "+e.filename+"  ·  "+e.sample_count+" readings");
         if (!rows.length) {
@@ -226,7 +240,8 @@ function run(argv) {
         while (true) {
             const picked=picker("Meter Storage",
                 meter+" / Recordings\n"+entries.length+" saved entries. This is the meter’s read-only catalog.",
-                "Saved recording",rows,index,["Details","Back"],"Back");
+                "Saved recording",rows,index,["Details","Back"],"Back",{meter,records:entries.map(rowInfo)});
+            if (picked.action==="Quit") return "Quit";
             if (picked.action!=="Details") return;
             index=picked.index;
             const item=entries[index];
@@ -417,7 +432,8 @@ function run(argv) {
                 (device.serial ? "  ·  Serial "+device.serial : "  ·  USB address "+device.address));
             const preferred=connected.findIndex(d=>key(d)===selectedKey);
             const picked=picker("Power-Z Meters",deviceStatus || "Choose a connected meter to see the recordings saved on it.",
-                "Detected meter",labels,Math.max(0,preferred),["List Recordings","Refresh","Quit"],"Quit");
+                "Detected meter",labels,Math.max(0,preferred),["List Recordings","Refresh","Quit"],"Quit",
+                {status:deviceStatus,devices:connected.map(d=>d.serial?"Serial "+d.serial:"USB address "+d.address)});
             deviceStatus="";
             if (picked.action==="Quit") return;
             if (picked.action==="Refresh") continue;
@@ -430,29 +446,33 @@ function run(argv) {
                 const recordings = entries.map((item, i) =>
                     (i+1)+". "+item.filename+"  ·  "+item.sample_count+" samples  ·  "+(item.interval_ms>0 ? item.interval_ms/1000+" s" : "Unknown"));
                 const meterLabel = "POWER-Z KM003C" + (device.serial ? " · Serial " + device.serial : "");
-                let savedIndex=0, exportStatus="";
+                const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
+                const records=entries.map(rowInfo);
+                let savedIndex=0, exportStatus="", selectedFormat=0;
                 while (true) {
                     if (!recordings.length) {
                         const empty=picker("Saved Recordings",meterLabel+" has no saved recordings.",
-                            "",[],0,["Browse Storage","Back to Devices"],"Back to Devices");
-                        if (empty.action==="Browse Storage") storage(entries,meterLabel);
-                        else break;
-                        continue;
+                            "",[],0,["Back to Devices"],"Back to Devices",{meter:meterLabel});
+                        if (empty.action==="Quit") return;
+                        break;
                     }
                     const detail=exportStatus || (recordings.length+
                         " recordings. Choose one to export, or browse the meter’s read-only catalog.");
                     const choice=picker("Saved Recordings",meterLabel+"\n"+detail,
-                        "Recording",recordings,savedIndex,["Export…","Browse Storage","Back to Devices"],"Back to Devices");
+                        "Recording",recordings,savedIndex,["Export…","Browse Storage","Back to Devices"],"Back to Devices",
+                        {meter:meterLabel,formats,records,status:exportStatus,format:selectedFormat});
+                    if (choice.action==="Quit") return;
                     if (choice.action==="Back to Devices") break;
+                    if (Number.isInteger(choice.format) && formats[choice.format]) selectedFormat=choice.format;
                     exportStatus="";
                     savedIndex=Math.max(0,choice.index);
-                    if (choice.action==="Browse Storage") {storage(entries,meterLabel);continue;}
+                    if (choice.action==="Browse Storage") {if(storage(entries,meterLabel)==="Quit") return;continue;}
                     const index=choice.index, item=entries[index];
                     if (!item) throw Error("The recording selection was not recognized.");
                     exportStatus="";
                     try {
-                        const formats=["Compatible CSV","CSV with Custom Interval","Raw JSON"];
-                        const formatChoice=picker("Export " + item.filename,
+                        const formatChoice=Number.isInteger(choice.format) && formats[choice.format] ?
+                            {action:"Continue",index:choice.format} : picker("Export " + item.filename,
                             "Compatible CSV uses the reported interval and checks it against the stored counters. Choose a custom interval to override it.",
                             "File format",formats,0,["Continue","Back"],"Back");
                         if (formatChoice.action!=="Continue"||!formats[formatChoice.index]) continue;
