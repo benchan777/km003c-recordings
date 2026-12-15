@@ -73,3 +73,8 @@ assert.equal(new Set(releases.map(r=>r[1])).size,build);
 releases.forEach((r,i)=>assert.equal(Number(r[2]),build-i));
 assert(picker.includes("@selector(showHistory:)") && picker.includes("@selector(backToAbout:)"));
 console.log("Verified "+build+" Mac releases in newest-first order.");
+
+const graphSource=fs.readFileSync(__dirname+"/GraphView.h","utf8");
+assert.doesNotMatch(graphSource,/Previous sample|Next sample|_previous|_next/);
+assert.match(graphSource,/keyCode==123.*step:-1/);
+assert.match(graphSource,/keyCode==124.*step:1/);

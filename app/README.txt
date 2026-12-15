@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac
+KM003C Offline Recordings for Mac 1.12.5
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -7,6 +7,12 @@ KM003C Offline Recordings for Mac
    List Recordings. If you plug a meter in afterward, choose Refresh.
 4. Select a recording, choose Compatible CSV or Raw JSON, then click Export and pick where to
    save it. Choose Back to Devices to switch back to the meter picker.
+
+Choose View Graph to inspect a recording directly. Hover for exact values
+or press the left and right arrow keys to move one sample at a time.
+Use Save CSV to keep the graph data without downloading the recording again.
+If the meter summary differs from the last reading, Raw JSON lets you
+review the two sets of signed counters before saving.
 
 USB support is bundled. There is no browser, Python, Rust, driver, or separate
 helper installation. The app only lists and reads stored measurements. It
@@ -24,6 +30,11 @@ Never disable Gatekeeper or other Mac security features.
 USB support: offline-log from km003c-rs v0.4.0 with device selection added.
 https://github.com/okhsunrog/km003c-rs/tree/v0.4.0
 The two upstream license texts are included in the app's Resources.
+
+Earlier releases
+
+The following notes describe behavior at the time of release. The current
+version uses the recorded interval automatically.
 
 v1.1.1: Export checks and reads the recording on one connection, gives USB
 transfers more time, retries one transport timeout, and identifies the failed step.
@@ -102,3 +113,6 @@ decoding. If a block times out or the meter refuses the request, the app
 discards the incomplete transfer and tries once with a single request.
 
 Version 1.12.4 removes temporary transfer diagnostics. Progress is still shown during downloads.
+
+Version 1.12.5 removes the on-screen step buttons. The time and sample
+number remain visible. Both apps share raw JSON export and USB error handling.

@@ -42,9 +42,7 @@ async fn fetch(
 
 fn check_entry(original: &LogMetadata, current: Option<&LogMetadata>) -> Result<(), KMError> {
     if current != Some(original) {
-        return Err(KMError::Protocol(
-            "The selected recording changed during transfer. Refresh and try again.".into(),
-        ));
+        return Err(KMError::RecordingChanged);
     }
     Ok(())
 }

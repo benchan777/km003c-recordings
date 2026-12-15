@@ -82,14 +82,14 @@ for(const changes of [{samples:[]},{samples:[{...negative,index:1}]},{item:{...d
 }
 console.log("Signed JSON totals, single-download review, cancellation and positive CSV passed.");
 for(const opts of [{samples:samples.slice(1)},{samples:[...samples].reverse()},{item:{...item,filename:"B.d"}},
-    {cancel:true},{exists:true},{errors:["timed out","timed out"]},{errors:["bad packet"]}]){
+    {cancel:true},{exists:true},{errors:["KM_TIMEOUT|timed out","KM_TIMEOUT|timed out"]},{errors:["bad packet"]}]){
     const r=test(opts);assert(r.result.error);assert.equal(r.files.length,0);
 }
-const retry=test({errors:["USB timed out"]});
+const retry=test({errors:["KM_TIMEOUT|USB timed out"]});
 assert.equal(retry.delays,1);assert.equal(retry.files.length,1);
 assert.deepEqual(retry.files,good.files);
 for(const job of [{csv:true},{csv:false},{kind:"graph"}]){
-    for(const error of ["Timeout during USB operation: deadline has elapsed","MemoryRead at 0x98000120 was rejected"]){
+    for(const error of ["KM_TIMEOUT|Timeout during USB operation: deadline has elapsed","KM_REFUSED|MemoryRead at 0x98000120 was rejected"]){
         const r=test({job,errors:[error]});
         assert.equal(r.calls.length,2);
         assert(r.calls[0].includes("--block-reads"));
@@ -99,8 +99,12 @@ for(const job of [{csv:true},{csv:false},{kind:"graph"}]){
     }
 }
 assert.equal(test({errors:["Invalid packet"]}).calls.length,1);
+assert.equal(test({errors:["Invalid packet: timeout in filename"]}).calls.length,1);
+const exhausted=test({errors:["KM_TIMEOUT|First","KM_TIMEOUT|Second"]});
+assert.equal(exhausted.calls.length,2);
+assert.equal(exhausted.result.error,"Second");
 const next={...item,interval_ms:5000};
-const changed={errors:["The selected recording changed."],fresh:[next],item:next};
+const changed={errors:["KM_STALE|The selected recording changed."],fresh:[next],item:next};
 const reject=test(changed);assert.equal(reject.questions.length,1);assert(reject.result.cancelled);assert(!reject.files.length);
 const confirm=test({...changed,approve:true});
 assert.equal(confirm.result.index,0);assert.equal(confirm.result.records[0].interval,"5 s");
@@ -118,7 +122,7 @@ assert.deepEqual(direct.calls,good.calls);
 assert.deepEqual(direct.stages,good.stages);
 assert.deepEqual(direct.files,[]);
 assert.deepEqual(direct.graphs,good.files);
-const retryView=test({job:view,errors:["USB timeout"]});
+const retryView=test({job:view,errors:["KM_TIMEOUT|USB timeout"]});
 assert.equal(retryView.calls.length,2);
 assert.deepEqual(retryView.files,[]);
 assert.deepEqual(retryView.graphs,good.files);

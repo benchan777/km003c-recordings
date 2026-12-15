@@ -7,6 +7,8 @@ pub mod device;
 pub mod error;
 pub mod message;
 pub mod offline;
+#[cfg(feature = "recording-json")]
+pub mod recording_json;
 pub mod packet;
 pub mod pd;
 #[cfg(feature = "usbpd")]

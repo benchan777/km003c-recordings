@@ -114,7 +114,13 @@ function rowInfo(item) {
 }
 function command(args) {
     const reply=kmRun(args.map(String));
-    if (reply.error) throw Error(reply.error);
+    if (reply.error) {
+        // The bundled USB helper classifies recoverable errors in shared Rust.
+        const tag = /^(KM_TIMEOUT|KM_REFUSED|KM_STALE)\|/.exec(reply.error);
+        const issue = Error(tag ? reply.error.slice(tag[0].length) : reply.error);
+        if (tag) issue.code = tag[1];
+        throw issue;
+    }
     return reply.output;
 }
 function same(a,b) {
@@ -157,9 +163,8 @@ function download(job) {
                 ["--index",slot,"--format","json","--expected-name="+current.filename,
                  "--expected-samples="+current.sample_count,"--expected-interval="+current.interval_ms]));
         } catch(e) {
-            const message=String(e.message||e);
             if(attempt===2)throw e;
-            if(!refreshed && /selected recording (?:changed|is no longer in the list)/i.test(message)) {
+            if(!refreshed && e.code==="KM_STALE") {
                 refreshed=true;
                 kmStage("Refreshing recording list",0,0);
                 const fresh=catalog(device); updated=fresh;
@@ -174,9 +179,8 @@ function download(job) {
                 current=next;
                 continue;
             }
-            const timeout=/time\s*out|timed\s*out|elapsed\(/i.test(message);
-            const refused=/MemoryRead at 0x[0-9a-f]+ was rejected|Memory address 0x[0-9a-f]+ is not readable/i.test(message);
-            if(!retried && (timeout || refused)) {
+            const timeout=e.code==="KM_TIMEOUT";
+            if(!retried && (timeout || e.code==="KM_REFUSED")) {
                 retried=true;
                 kmStage(timeout?"USB timed out. Retrying…":"Retrying with one USB request…",0,0);
                 kmDelay();

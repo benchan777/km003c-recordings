@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"1.12.5", @28, @"Simpler graph controls",
+          @"The graph shows time and sample position without the step buttons. Hover to inspect a reading or use the arrow keys to move one sample at a time. Mac and Android now share the code for raw JSON exports and USB error handling."],
         @[@"1.12.4", @27, @"Export cleanup",
           @"Removed the temporary transfer diagnostics. CSV, raw JSON and direct graphs still use the faster block downloads and show live progress."],
         @[@"1.12.3", @26, @"Shorter USB waits",

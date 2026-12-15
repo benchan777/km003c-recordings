@@ -371,9 +371,8 @@ pub struct OfflineLog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinalCounters {
     RequireMatch,
-    RecalculateForCsv,
-    /// Keep both counter sources intact. The caller will compare them before saving.
-    PreserveForReview,
+    /// Preserve both signed counter sources for CSV conversion or raw export review.
+    Preserve,
 }
 
 impl OfflineLog {
@@ -525,7 +524,7 @@ mod tests {
             let bytes: Vec<u8> = [11_900_000_i32, 1_920_000, charge, energy]
                 .into_iter().flat_map(i32::to_le_bytes).collect();
             assert!(OfflineLog::from_bytes(meta.clone(), &bytes).is_err());
-            let mode = FinalCounters::RecalculateForCsv;
+            let mode = FinalCounters::Preserve;
             let log = OfflineLog::decode_with_counters(meta.clone(), &bytes, mode).unwrap();
             assert_eq!(log.to_bytes(), bytes);
             assert_eq!(log.metadata, meta);

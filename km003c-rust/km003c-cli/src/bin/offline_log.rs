@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use km003c_lib::offline::FinalCounters;
+use km003c_lib::recording_json::{metadata_json, write_recording, Layout};
+use km003c_lib::error::{KMError, UsbStage};
 use km003c_lib::uom::si::electric_charge::milliampere_hour;
 use km003c_lib::uom::si::electric_current::ampere;
 use km003c_lib::uom::si::electric_potential::volt;
@@ -122,10 +124,6 @@ impl OutputFormat {
 
 const USB_VENDOR: u16 = 0x5fc9;
 const USB_PRODUCT: u16 = 0x0063;
-const OPEN_LIMIT: Duration = Duration::from_secs(20);
-const CATALOG_LIMIT: Duration = Duration::from_secs(20);
-const DOWNLOAD_LIMIT: Duration = Duration::from_secs(180);
-
 // In nusb 0.2.7 a macOS completion can take the pending waker before it
 // publishes the completed transfer. A reader subscribing in that gap can
 // sleep until another completion or the 10 s message deadline. Poll the
@@ -172,7 +170,18 @@ fn report(out: &mut impl Write, done: usize, total: usize) {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            // Display preserves the helper protocol prefix without Debug quoting.
+            eprintln!("Error: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
     let log_level = if args.verbose {
         tracing::Level::DEBUG
@@ -209,14 +218,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config = config.skip_reset();
     }
 
-    let mut device = tokio::time::timeout(OPEN_LIMIT, KM003C::new(config))
-        .await
-        .map_err(|_| "Opening the USB connection to the meter timed out.")?
-        .map_err(|err| format!("Opening the USB connection to the meter: {err}"))?;
-    let entries = tokio::time::timeout(CATALOG_LIMIT, device.request_log_metadata())
-        .await
-        .map_err(|_| "Reading the saved-recording list over USB timed out.")?
-        .map_err(|err| format!("Reading the saved-recording list over USB: {err}"))?;
+    let mut device = UsbStage::Open.run(KM003C::new(config)).await?;
+    let entries = UsbStage::Catalog.run(device.request_log_metadata()).await?;
 
     match args.command {
         Command::Devices => unreachable!("device enumeration is handled before connecting"),
@@ -230,19 +233,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         Command::Download { progress, block_reads, index, format, for_csv, review_counters, output, expected_name, expected_samples, expected_interval } => {
             let metadata = entries.get(index).cloned()
-                .ok_or("The selected recording is no longer in the list. List the recordings again.")?;
+                .ok_or_else(|| KMError::RecordingChanged.app_message("Checking recording"))?;
             if !selection_matches(&metadata, expected_name.as_deref(), expected_samples, expected_interval) {
-                return Err("The selected recording changed. List the recordings again.".into());
+                return Err(KMError::RecordingChanged.app_message("Checking recording").into());
             }
             let path = output.unwrap_or_else(|| default_output_path(&metadata, format));
             // Keep the catalog check and download on the same USB handle.
-            let counters = if review_counters {
-                if !matches!(format, OutputFormat::Json) {
-                    return Err("--review-counters requires --format json".into());
-                }
-                FinalCounters::PreserveForReview
-            } else if for_csv {
-                FinalCounters::RecalculateForCsv
+            if review_counters && !matches!(format, OutputFormat::Json) {
+                return Err("--review-counters requires --format json".into());
+            }
+            let counters = if for_csv || review_counters {
+                FinalCounters::Preserve
             } else {
                 FinalCounters::RequireMatch
             };
@@ -262,10 +263,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             #[cfg(target_os = "macos")]
             let download = recheck_download(download);
-            let log = tokio::time::timeout(DOWNLOAD_LIMIT, download)
-                .await
-                .map_err(|_| "Downloading the saved samples over USB timed out.")?
-                .map_err(|err| format!("Downloading the saved samples over USB: {err}"))?;
+            let log = UsbStage::Download.run(download).await?;
             drop(device);
             write_log(&path, format, &log)?;
             if !progress {
@@ -275,26 +273,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
-}
-
-fn metadata_json(metadata: &LogMetadata) -> serde_json::Value {
-    json!({
-        "filename": metadata.filename_lossy(),
-        "filename_raw": metadata.filename_raw,
-        "sample_count": metadata.sample_count,
-        "interval_ms": metadata.interval_millis(),
-        "flags": metadata.flags,
-        "recorded_duration_seconds": metadata.recorded_duration.get::<second>(),
-        "calculated_duration_seconds": metadata.calculated_duration().get::<second>(),
-        "unknown_0x10": metadata.legacy_word_0x10(),
-        "completion_marker": metadata.completion_marker,
-        "max_samples": metadata.max_samples,
-        "final_charge_uah": metadata.final_charge_raw_uah(),
-        "final_energy_uwh": metadata.final_energy_raw_uwh(),
-        "data_offset": metadata.data_offset,
-        "data_address": metadata.data_address().ok(),
-        "reserved_tail": hex::encode(metadata.reserved_tail),
-    })
 }
 
 fn print_metadata(metadata: &LogMetadata, as_json: bool) -> Result<(), Box<dyn Error>> {
@@ -384,34 +362,8 @@ fn write_csv(mut writer: impl Write, log: &OfflineLog) -> Result<(), std::io::Er
     Ok(())
 }
 
-fn write_json(mut writer: impl Write, log: &OfflineLog) -> Result<(), Box<dyn Error>> {
-    let interval_seconds = log.metadata.interval.get::<second>();
-    let samples = log
-        .samples
-        .iter()
-        .enumerate()
-        .map(|(index, sample)| {
-            let raw = sample.raw();
-            json!({
-                "index": index,
-                "elapsed_seconds": index as f64 * interval_seconds,
-                "voltage_uv": raw.voltage_uv,
-                "current_ua": raw.current_ua,
-                "power_w": sample.power.get::<watt>(),
-                "charge_uah": raw.charge_uah,
-                "energy_uwh": raw.energy_uwh,
-            })
-        })
-        .collect::<Vec<_>>();
-    serde_json::to_writer_pretty(
-        &mut writer,
-        &json!({
-            "metadata": metadata_json(&log.metadata),
-            "samples": samples,
-        }),
-    )?;
-    writeln!(writer)?;
-    Ok(())
+fn write_json(writer: impl Write, log: &OfflineLog) -> serde_json::Result<()> {
+    write_recording(writer, log, Layout::Pretty)
 }
 
 #[cfg(test)]
@@ -576,7 +528,7 @@ mod tests {
             .into_iter().flat_map(i32::to_le_bytes).collect();
         let error = OfflineLog::from_bytes(meta.clone(), &bytes).unwrap_err();
         assert!(error.to_string().contains("final accumulators do not match"));
-        let policy = FinalCounters::PreserveForReview;
+        let policy = FinalCounters::Preserve;
         assert!(OfflineLog::decode_with_counters(meta.clone(), &bytes[..15], policy).is_err());
         let log = OfflineLog::decode_with_counters(meta, &bytes, policy).unwrap();
         assert_eq!(log.to_bytes(), bytes);

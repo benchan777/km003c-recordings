@@ -1314,10 +1314,8 @@ impl KM003C {
                 validate_memory_read_confirmation(&confirmation, id, address, size)?;
                 self.receive_memory_read_data_exact(size, received).await
             }
-            PacketType::Rejected => Err(KMError::Protocol(format!("MemoryRead at 0x{address:08X} was rejected"))),
-            PacketType::NotReadable => Err(KMError::Protocol(format!(
-                "Memory address 0x{address:08X} is not readable"
-            ))),
+            PacketType::Rejected => Err(KMError::ReadRejected(address)),
+            PacketType::NotReadable => Err(KMError::NotReadable(address)),
             other => Err(KMError::Protocol(format!(
                 "Expected MemoryRead confirmation, got {other:?}"
             ))),

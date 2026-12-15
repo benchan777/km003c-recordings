@@ -343,3 +343,12 @@ CSV and graphs use the meter’s saved energy and capacity, with its summary on 
 - Partial · app source and viewer tests, supporting files carried forward
 - `KM003C-Android-1.7.0.apk`
 - SHA-256 `038f2ea69545e60cd97232b11a46109e92c35d36263a0d861e725513022f250c`
+
+## Mac 1.12.5 · Simpler graph controls
+
+The graph shows time and sample position without the step buttons. Hover to inspect a reading or use the arrow keys to move one sample at a time. Mac and Android now share the code for raw JSON exports and USB error handling.
+
+- Build 28 · `mac-v1.12.5`
+- Mac source snapshot · shared dependencies reconstructed
+- `KM003C-Offline-Recordings-Mac-v1.12.5.zip`
+- SHA-256 `9d44858bfbd99bf762fe402f2bd9a276bdf3e8009ef483e8c84f7b87d632f229`

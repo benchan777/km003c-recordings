@@ -83,7 +83,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     unsigned _shown,_beforeSolo;
     KMChart _c;
     KMValueButton *_cards[6];
-    NSButton *_previous,*_next,*_plus,*_minus,*_reset,*_rangeButton;
+    NSButton *_plus,*_minus,*_reset,*_rangeButton;
     NSTrackingArea *_tracking;
     NSBezierPath *_trace[6],*_markers[6],*_overview[6];
     NSSize _cacheSize;
@@ -134,11 +134,6 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
             [stack addArrangedSubview:b];_cards[col]=b;
             [b.heightAnchor constraintEqualToConstant:65].active=YES;
         }
-        _previous=button(@"‹",self,@selector(previous:));
-        _next=button(@"›",self,@selector(next:));
-        _previous.toolTip=@"Previous sample (←)";_next.toolTip=@"Next sample (→)";
-        _previous.accessibilityLabel=_previous.toolTip;_next.accessibilityLabel=_next.toolTip;
-        place(self,_previous,14,128,40,32);place(self,_next,55,128,40,32);
         _rangeButton=button(@"Full Range",self,@selector(toggleRange:));
         _rangeButton.toolTip=@"Show every value, including the marked readings";
         place(self,_rangeButton,-195,128,117,32);
@@ -166,8 +161,6 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)refresh:(BOOL)redraw {
     if(redraw)_dirty=YES;
-    _previous.enabled=_g.selected>0;
-    _next.enabled=_g.selected+1<_g.count;
     _plus.enabled=_g.span>_g.minSpan;
     _reset.enabled=_minus.enabled=_g.span<kmFull(&_g);
     for(int k=0;k<6;k++){
@@ -202,15 +195,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     double start=_g.start;kmStep(&_g,d);
     [self refresh:start!=_g.start];[self.window makeFirstResponder:self];
 }
-- (void)previous:(id)sender {[self step:-1];}
-- (void)next:(id)sender {[self step:1];}
 - (void)zoomIn:(id)sender {kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)zoomOut:(id)sender {kmZoom(&_g,.5,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)keyDown:(NSEvent *)e {
     NSString *key=e.charactersIgnoringModifiers;
-    if(e.keyCode==123)[self previous:nil];
-    else if(e.keyCode==124)[self next:nil];
+    if(e.keyCode==123)[self step:-1];
+    else if(e.keyCode==124)[self step:1];
     else if([key isEqual:@"+"]||[key isEqual:@"="])[self zoomIn:nil];
     else if([key isEqual:@"-"])[self zoomOut:nil];
     else if([key isEqual:@"0"])[self resetZoom:nil];
@@ -501,8 +492,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         graphLabel(note,limit-100,137,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
         limit-=106;
     }
-    CGFloat space=limit-108;
-    graphLabel(readout,105,136,space,kmFit(readout,space,13,10),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+    CGFloat left=18,space=limit-left-3;
+    graphLabel(readout,left,136,space,kmFit(readout,space,13,10),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
     [self drawAxes];
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];[kmColor(col) setStroke];[_trace[col] stroke];
