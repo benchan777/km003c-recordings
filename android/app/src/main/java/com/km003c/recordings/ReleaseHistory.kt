@@ -1,0 +1,67 @@
+package com.km003c.recordings
+
+internal data class Release(
+    val version: String,
+    val build: Int,
+    val title: String,
+    val summary: String,
+)
+
+// Newest first. Keep these entries specific to the Android app.
+internal val androidReleases =
+    listOf(
+        Release(
+            "1.5.0",
+            9,
+            "Release history",
+            "Open What’s New in About to see what changed in each Android version. The history is available offline, even without a meter.",
+        ),
+        Release(
+            "1.4.1",
+            8,
+            "Easier-to-read storage sizes",
+            "Browse storage now shows bytes, KB or MB for individual recordings and the combined total.",
+        ),
+        Release(
+            "1.4.0",
+            7,
+            "More control over recordings",
+            "Added About, storage totals, recording details and the meter serial number. Choose where to save an export or open another CSV from the graph. The app refreshes a changed recording list and asks before using a new reading count or interval.",
+        ),
+        Release(
+            "1.3.0",
+            6,
+            "Graphs straight from the meter",
+            "View a recording without saving a file, then save the CSV without downloading it again. Compare up to six traces, hold a tile to isolate it and drag across the timeline to zoom. Downloads show progress and can be canceled.",
+        ),
+        Release(
+            "1.2.0",
+            5,
+            "See small changes",
+            "The graph focuses on small variations even when a few readings fall far outside the usual range. Amber markers flag those readings. Full range brings them back into view.",
+        ),
+        Release(
+            "1.1.1",
+            4,
+            "Automatic recording intervals",
+            "Removed the custom interval option. CSV timestamps and running totals use the interval saved by the meter.",
+        ),
+        Release(
+            "1.1.0",
+            3,
+            "Interactive CSV graphs",
+            "Open a saved CSV or view a graph after export. Drag to inspect exact readings, pinch to zoom and use two fingers to pan.",
+        ),
+        Release(
+            "1.0.1",
+            2,
+            "Corrected sample timing",
+            "Fixed a mix-up between the sample limit and recording interval that could show 1-second readings as 10 seconds apart. Re-export affected recordings to correct their timestamps and totals.",
+        ),
+        Release(
+            "1.0.0",
+            1,
+            "First Android release",
+            "Connect a KM003C over USB-C, browse saved recordings and export compatible CSV or raw JSON. Save files in Downloads and share them with other apps.",
+        ),
+    )

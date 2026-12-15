@@ -253,3 +253,12 @@ Open What’s New in About to see what changed in every Mac release. The history
 - Mac source snapshot · shared dependencies reconstructed
 - `KM003C-Offline-Recordings-Mac-v1.10.0.zip`
 - SHA-256 `b4a8add22dff50ecbc7129cae32a19b8250e7551de6db48787c67aa55b495950`
+
+## Android 1.5.0 · Release history
+
+Open What’s New in About to see what changed in each Android version. The history is available offline, even without a meter.
+
+- Build 9 · `android-v1.5.0`
+- Android source snapshot · supporting files reconstructed
+- `KM003C-Android-1.5.0.apk`
+- SHA-256 `a9c7de2c744ff95d97a6eb4e1c73e51c0b560d1ccc4c3ee1725732ba4f44810c`

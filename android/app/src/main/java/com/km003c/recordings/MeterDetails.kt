@@ -7,9 +7,14 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.text.NumberFormat
@@ -30,7 +35,12 @@ internal fun storageSize(bytes: Long, locale: Locale = Locale.getDefault()): Str
 }
 
 @Composable
-private fun DetailPage(title: String, back: () -> Unit, items: LazyListScope.() -> Unit) {
+private fun DetailPage(
+    title: String,
+    back: () -> Unit,
+    backLabel: String = "Back to recordings",
+    items: LazyListScope.() -> Unit,
+) {
     BackHandler(onBack = back)
     Surface(
         Modifier.fillMaxSize(),
@@ -42,9 +52,7 @@ private fun DetailPage(title: String, back: () -> Unit, items: LazyListScope.() 
                 Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = back) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to recordings")
-                }
+                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) }
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -94,7 +102,49 @@ private fun Details(title: String, vararg rows: Pair<String, String>) {
 }
 
 @Composable
+private fun ReleaseHistory(back: () -> Unit) {
+    DetailPage("What’s New", back, "Back to About") {
+        items(androidReleases, key = { it.build }) { release ->
+            val installed = release.build == BuildConfig.VERSION_CODE
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (installed) colors.primaryContainer else colors.surface,
+                contentColor = colors.onSurface,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "Version " +
+                            release.version +
+                            "  ·  Build " +
+                            release.build +
+                            if (installed) "  ·  Installed" else "",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        release.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(release.summary, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun About(connected: Boolean, granted: Boolean, serial: String?, back: () -> Unit) {
+    val history = rememberSaveable { mutableStateOf(false) }
+    if (history.value) {
+        ReleaseHistory { history.value = false }
+        return
+    }
     DetailPage("About", back) {
         item {
             Details(
@@ -103,6 +153,33 @@ internal fun About(connected: Boolean, granted: Boolean, serial: String?, back: 
                 "Build" to BuildConfig.VERSION_CODE.toString(),
                 "USB library" to "km003c-rs 0.4.0 (modified)",
             )
+        }
+        item {
+            Surface(
+                onClick = { history.value = true },
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(18.dp, 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "What’s New",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text("Android release history", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
         item {
             Details(

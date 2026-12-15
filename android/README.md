@@ -1,10 +1,14 @@
-# KM003C Recordings for Android 1.4.1
+# KM003C Recordings for Android 1.5.0
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
 The app uses the Rust protocol library in the adjacent km003c-rust directory.
 The Android build opens the USB file descriptor granted by UsbManager and
 claims only vendor interface 0. It has no internet or broad storage permission.
+
+## Release history
+
+Tap the info icon, then What’s New. The Android release summaries are bundled with the app.
 
 ## On your phone
 

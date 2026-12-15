@@ -43,6 +43,23 @@ class ViewerTest {
     }
 
     @Test
+    fun releaseHistory() {
+        var closed = false
+        rule.setContent { MaterialTheme { About(false, false, null) { closed = true } } }
+        rule.onNodeWithText("What’s New").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Version 1.5.0  ·  Build 9  ·  Installed").assertIsDisplayed()
+        rule.onNodeWithText("Release history").assertIsDisplayed()
+        save("WhatsNew")
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
+        rule.onNodeWithText("First Android release").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back to About").performClick()
+        rule.onNodeWithText("About").assertIsDisplayed()
+        Assert.assertFalse(closed)
+        rule.onNodeWithContentDescription("Back to recordings").performClick()
+        Assert.assertTrue(closed)
+    }
+
+    @Test
     fun openAndSave() {
         var opened = false
         var custom: Boolean? = null
