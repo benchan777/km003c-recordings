@@ -145,15 +145,18 @@ private fun RowScope.Tile(
 
 @Composable
 fun GraphViewer(
-    data: GraphData,
+    initial: GraphData,
     save: (() -> Unit)? = null,
     saved: String? = null,
     saving: Boolean = false,
     error: String? = null,
     status: String? = null,
     openCsv: (() -> Unit)? = null,
+    comparison: GraphData? = null,
+    selectSeries: ((Boolean) -> Unit)? = null,
     close: () -> Unit,
 ) {
+    val data = comparison ?: initial
     val haptics = androidx.compose.ui.platform.LocalView.current
     var lastTick by remember { mutableLongStateOf(0L) }
     fun tick() {
@@ -166,17 +169,20 @@ fun GraphViewer(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     var mask by
-        rememberSaveable(data) {
+        rememberSaveable(initial) {
             val savedMask = prefs.getInt("traces", DEFAULT_TRACES).takeIf { it in 1..ALL_TRACES } ?: DEFAULT_TRACES
             mutableIntStateOf(if (data.resets.isEmpty()) savedMask else savedMask or Metric.ENERGY.bit or Metric.CAPACITY.bit)
         }
-    var previous by rememberSaveable(data) { mutableIntStateOf(0) }
+    var previous by rememberSaveable(initial) { mutableIntStateOf(0) }
     var selected by
-        rememberSaveable(data) {
+        rememberSaveable(initial) {
             mutableIntStateOf(data.rows.indices.maxBy { data.rows[it].values[2] })
         }
-    var window by rememberSaveable(data, stateSaver = windowSaver) { mutableStateOf(data.full) }
-    var fullRange by rememberSaveable(data) { mutableStateOf(data.rawMeter && data.resets.isNotEmpty()) }
+    var window by rememberSaveable(initial, stateSaver = windowSaver) { mutableStateOf(data.full) }
+    // Share horizontal navigation, but keep independent scales for each series.
+    val rawRange = rememberSaveable(initial) { mutableStateOf(initial.resets.isNotEmpty()) }
+    val processedRange = rememberSaveable(initial) { mutableStateOf(false) }
+    var fullRange by (if (data.rawMeter) rawRange else processedRange)
     fun inspect(index: Int) {
         if (index != selected) tick()
         selected = index
@@ -189,8 +195,10 @@ fun GraphViewer(
             if (visible == data.rows.indices && mask == ALL_TRACES) fullBands
             else data.bands(visible, mask)
         }
-    var fields by rememberSaveable(data) { mutableStateOf(automaticAxes()) }
-    var editing by rememberSaveable(data) { mutableStateOf(false) }
+    val rawLimits = rememberSaveable(initial) { mutableStateOf(automaticAxes()) }
+    val processedLimits = rememberSaveable(initial) { mutableStateOf(automaticAxes()) }
+    var fields by (if (data.rawMeter) rawLimits else processedLimits)
+    var editing by rememberSaveable(initial) { mutableStateOf(false) }
     var divisions by remember(data) { mutableIntStateOf(6) }
     val bands = remember(data, visible, automatic, fields) { data.withLimits(automatic, visible, fields) }
     val custom = bands.items.any { it.fixed }
@@ -372,8 +380,27 @@ fun GraphViewer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
                         )
+                    if (selectSeries != null) {
+                        SingleChoiceSegmentedButtonRow(
+                            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 300.dp).fillMaxWidth()
+                        ) {
+                            listOf("Processed", "Raw").forEachIndexed { i, label ->
+                                val raw = i == 1
+                                SegmentedButton(
+                                    selected = data.rawMeter == raw,
+                                    onClick = { if (data.rawMeter != raw) selectSeries(raw) },
+                                    enabled = !saving,
+                                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = Trace, activeContentColor = Night,
+                                        inactiveContainerColor = Night, inactiveContentColor = PaleText,
+                                    ),
+                                ) { Text(label, maxLines = 1) }
+                            }
+                        }
+                    }
                     if (data.resets.isNotEmpty()) {
-                        var index by rememberSaveable(data) { mutableIntStateOf(0) }
+                        var index by rememberSaveable(initial) { mutableIntStateOf(0) }
                         val target = data.resets[index]
                         val time = graphDuration((data.rows[target].ms + 500) / 1000)
                         TextButton(
@@ -389,7 +416,7 @@ fun GraphViewer(
                             modifier = Modifier.fillMaxWidth().height(36.dp),
                             contentPadding = PaddingValues(0.dp),
                         ) {
-                            val label = if (target in data.uncertain) "Uncertain Wh/Ah" else if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
+                            val label = if (selected in data.uncertain || target in data.uncertain) "Uncertain Wh/Ah" else if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
                             Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
                                  color = Trace, fontSize = 13.sp)
                         }

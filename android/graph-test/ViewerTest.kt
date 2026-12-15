@@ -384,6 +384,41 @@ class ViewerTest {
         rule.onNodeWithText("Cancelling…").assertExists()
     }
 
+    @Test fun switchModesKeepsSampleZoomAndExport() {
+        val b = java.nio.ByteBuffer.allocate(16 * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (wh in listOf(100, 200, 300, 0, 0, 0, 305, 310))
+            b.putInt(11000000).putInt(-500000).putInt(-100).putInt(-wh)
+        val samples = Samples(b.array(), 8)
+        val preview = previewRecording(Recording("A07.d", 8, 1000, "key"), samples)
+        val current = androidx.compose.runtime.mutableStateOf(preview.data)
+        var saved: ByteArray? = null
+        rule.setContent {
+            MaterialTheme {
+                GraphViewer(preview.data, comparison = current.value,
+                    selectSeries = { current.value = preview.series(it) },
+                    save = { saved = preview.csv }, openCsv = {}) {}
+            }
+        }
+        rule.onNodeWithText("Uncertain Wh/Ah", substring = true).performClick()
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithText("Raw").performClick()
+        rule.onNodeWithText("Sample 4 of 8").assertIsDisplayed()
+        rule.onNodeWithText("Reset").assertIsEnabled()
+        rule.onNodeWithText("0.000000 Wh").assertIsDisplayed()
+        save("CompareRaw")
+        rule.onNodeWithText("Save CSV").performClick()
+        Assert.assertArrayEquals(compatibleCSV(samples, 1000), saved)
+        rule.onNodeWithText("Processed").performClick()
+        rule.onNodeWithText("Sample 4 of 8").assertIsDisplayed()
+        rule.onNodeWithText("0.000300 Wh").assertIsDisplayed()
+        rule.onNodeWithText("Reset").assertIsEnabled()
+        save("CompareProcessed")
+        Assert.assertSame(preview.data, current.value)
+        val raw = rawPreviewRecording(preview.recording, samples)
+        Assert.assertSame(raw.data, raw.series(true))
+        Assert.assertEquals(preview.data.rows[3].raw, raw.series(false).rows[3].raw)
+    }
+
     @Test
     fun jumpToReset() {
         val b = java.nio.ByteBuffer.allocate(16 * 6).order(java.nio.ByteOrder.LITTLE_ENDIAN)

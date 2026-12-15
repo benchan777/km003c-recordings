@@ -3,13 +3,21 @@ package com.km003c.recordings
 import java.io.ByteArrayOutputStream
 import kotlin.math.ceil
 
-class MeterGraph(val recording: Recording, val data: GraphData, export: () -> ByteArray) {
-    val csv: ByteArray by lazy(export)
+class MeterGraph(val recording: Recording, val data: GraphData, samples: Samples) {
+    val csv: ByteArray by lazy { compatibleCSV(samples, recording.ms) }
+
+    // Build the second series once, on demand, from the same immutable download.
+    private val alternate by lazy {
+        if (data.rawMeter) samples.processedGraph(recording.name, recording.ms) {}
+        else samples.rawGraph(recording.name, recording.ms) {}
+    }
+
+    fun series(raw: Boolean) = if (raw == data.rawMeter) data else alternate
 }
 
 fun rawPreviewRecording(r: Recording, samples: Samples, check: () -> Unit = {}): MeterGraph {
     require(r.count == samples.count)
-    return MeterGraph(r, samples.rawGraph(r.name, r.ms, check)) { compatibleCSV(samples, r.ms) }
+    return MeterGraph(r, samples.rawGraph(r.name, r.ms, check), samples)
 }
 
 fun compatibleCSV(samples: Samples, ms: Int, progress: (Float) -> Unit = {}): ByteArray {
@@ -20,7 +28,7 @@ fun compatibleCSV(samples: Samples, ms: Int, progress: (Float) -> Unit = {}): By
 
 fun previewRecording(r: Recording, samples: Samples, check: () -> Unit = {}): MeterGraph {
     require(r.count == samples.count)
-    return MeterGraph(r, samples.processedGraph(r.name, r.ms, check)) { compatibleCSV(samples, r.ms) }
+    return MeterGraph(r, samples.processedGraph(r.name, r.ms, check), samples)
 }
 
 data class TransferSnapshot(

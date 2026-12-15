@@ -134,7 +134,20 @@ class MeterModel(private val app: Application, private val state: SavedStateHand
     var preview by mutableStateOf<MeterGraph?>(null)
         private set
 
+    var comparison by mutableStateOf<GraphData?>(null)
+        private set
+
+    fun selectSeries(raw: Boolean) {
+        val source = preview ?: return
+        if ((comparison ?: source.data).rawMeter == raw) return
+        runTask("Preparing graph…") {
+            val series = withContext(Dispatchers.Default) { source.series(raw) }
+            if (preview === source) comparison = series
+        }
+    }
+
     fun closeGraph() {
+        comparison = null
         graph = null
         preview = null
         resumeCatalog()
@@ -205,6 +218,7 @@ class MeterModel(private val app: Application, private val state: SavedStateHand
                     stream.bufferedReader().use { readGraph(it, name) }
                 }
             preview = null
+            comparison = null
         }
 
     private var awaiting: String? = null

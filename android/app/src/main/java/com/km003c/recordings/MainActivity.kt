@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             GraphViewer(
                                 active,
+                                comparison = model.comparison.takeIf { model.preview?.data === active },
+                                selectSeries = if (model.preview?.data === active) model::selectSeries else null,
                                 save = if (model.preview != null) ({ destination = true }) else null,
                                 saved = if (model.preview != null) model.last?.location else null,
                                 saving = model.status != null || pending != null,

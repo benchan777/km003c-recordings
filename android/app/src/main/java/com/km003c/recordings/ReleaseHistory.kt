@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.2.0",
+            23,
+            "Compare raw and processed readings",
+            "Switch between Raw and Processed at the same sample without another USB transfer. Each view keeps its own Y-axis limits. Save CSV exports processed readings from either view.",
+        ),
+        Release(
             "2.1.1",
             22,
             "Faster graphs and safer exports",

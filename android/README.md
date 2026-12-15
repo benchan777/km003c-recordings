@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.1.1
+# KM003C Recordings for Android 2.2.0
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -35,7 +35,11 @@ Open More options > About, then What’s New. The Android release summaries are 
    the CSV writer directly from the samples. Neither graph creates a CSV until you save.
    An uncertain Wh/Ah marker identifies an abrupt jump or a prolonged zero
    dropout that returns within 5% of the old level after at least three zeros.
-   Tap Save CSV to keep a copy without another USB transfer.
+   Switch between Raw and Processed to compare the same sample and time range.
+   Each view remembers its own vertical limits until you close the graph.
+   Save CSV always writes processed values, even from Raw. Both views use the
+   original download in memory, so the meter can be unplugged. Imported CSV
+   files have no raw data and do not offer the switch.
 5. For an immediate file export, tap a recording and choose Save CSV or
    Save raw JSON. Save to Downloads writes to Downloads / KM003C. Choose location
    temporarily stages a private copy in app cache while the system file picker

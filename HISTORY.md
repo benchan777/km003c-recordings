@@ -541,3 +541,21 @@ Processed graphs use sample fields directly. Zooming reuses trace buffers. Custo
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.1.1.apk`
 - SHA-256 `490f8d4ae7e9b8524280e3277eb87b4785011877d5c26ccf38d5d945dfa3d802`
+
+## Mac 2.0.2 · Counter dropout recovery
+
+Prolonged zero readings that rebound near the previous level are bridged in processed graphs and CSV. Both views mark uncertain corrections.
+
+- Build 39 · `mac-v2.0.2`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.0.2.zip`
+- SHA-256 `710375370ce2dbdba95b6f91238efbcbe2b6c575bfb4cbb40519a9ce28245f67`
+
+## Android 2.2.0 · Raw and processed comparison
+
+Switch graph modes using the same meter download. Both views share the current sample and time range and remember separate Y-axis settings. Save CSV always exports processed values.
+
+- Build 23 · `android-v2.2.0`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.2.0.apk`
+- SHA-256 `5345bdccf4d3da6bbbc49a261ca8ff4f7e0f3e633ba1c101c26b58b057f82913`
