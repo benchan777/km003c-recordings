@@ -1,4 +1,4 @@
-# Rebuilding v2.1.1
+# Rebuilding v2.1.2
 
 The sibling km003c-rust directory contains the reconstructed v0.4.0 helper
 with the CSV, interval and progress changes applied. Its original handoff notes and patch describe
@@ -23,3 +23,8 @@ commands from the app directory. Node.js is only needed for the smoke test.
 The script creates a new folder with the ad hoc signed arm64 app.
 The app uses one AppKit process and runs the bundled offline-log helper
 on a background queue. The target is macOS 12 or newer.
+
+The build uses size optimization and link-time optimization for the app and
+the USB helper. The Rust profile overrides apply only to this helper build.
+Xcode compiles the layered icon and the Finder fallback together. The ZIP
+uses maximum Deflate compression and contains only the signed app bundle.

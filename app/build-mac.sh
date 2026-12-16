@@ -17,6 +17,9 @@ cd ../km003c-rust
 export MACOSX_DEPLOYMENT_TARGET=12.0
 export CARGO_TARGET_DIR="$PWD/target"
 cargo test --locked -p km003c-lib --lib -p km003c-cli --bin offline-log
+# Limit these settings to the bundled Apple Silicon helper.
+CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat \
+CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols \
 cargo build --locked --release -p km003c-cli --bin offline-log --target aarch64-apple-darwin
 dest=$(mktemp -d "$src/build.XXXXXX")
 app="$dest/KM003C Offline Recordings.app"
@@ -24,7 +27,7 @@ bin="$app/Contents/MacOS"
 res="$app/Contents/Resources"
 mkdir -p "$bin" "$res"
 cp target/aarch64-apple-darwin/release/offline-log "$bin/offline-log"
-clang -O2 -arch arm64 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
+clang -Os -flto -Wl,-dead_strip,-x -arch arm64 -fobjc-arc -framework IOKit -framework AppKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework UniformTypeIdentifiers -framework JavaScriptCore "$src/Picker.m" -o "$bin/KM003COffline"
 cp "$src/Info.plist" "$app/Contents/"
 cp "$src/Native.js" "$res/"
 (cd "$src" && bash compile-icon.sh "$res" "$dest/Icon.plist")
@@ -35,5 +38,5 @@ for exe in "$bin/offline-log" "$bin/KM003COffline"; do
 done
 for exe in "$bin/offline-log" "$app"; do codesign --force --sign - "$exe"; done
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v2.1.1.zip"
+ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v2.1.2.zip"
 echo "$dest"
