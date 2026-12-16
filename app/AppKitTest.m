@@ -129,6 +129,13 @@ int main(void) {
         picker.storageTotals=@{@"size":@"211.2 KB",@"readings":@"13,200",@"recordings":@"11"};
         picker.initial=0;
         [picker render];[picker.window display];
+        NSScrollView *eleven=(NSScrollView *)picker.window.contentView;
+        // The CI display can be shorter than the complete list. Check
+        // that the last row is fully reachable by scrolling the outer page.
+        NSLog(@"Display %@, document %@, viewport %@",NSStringFromRect(picker.window.screen.visibleFrame),
+              NSStringFromRect(eleven.documentView.frame),NSStringFromRect(eleven.documentVisibleRect));
+        if(NSHeight(picker.window.screen.visibleFrame)<740)
+            [eleven.documentView scrollPoint:NSMakePoint(0,NSHeight(eleven.documentView.bounds))];
         snapshot(picker.window,@"ListEleven.png");
         NSLog(@"Eleven rows: frame %@ last %@ visible %@",NSStringFromRect(picker.window.frame),
               NSStringFromRect([picker.table rectOfRow:10]),NSStringFromRect(picker.table.visibleRect));
