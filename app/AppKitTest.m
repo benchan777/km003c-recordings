@@ -123,7 +123,17 @@ int main(void) {
         const char *fixture="Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n5,1,5,5,0,0,0\n";
         assert(kmRead(&csv,fixture,strlen(fixture),&line));
         [picker displayGraph:csv name:@"Saved.csv" sourceData:nil original:nil];
-        assert(NSEqualSizes(original.frame.size,chosen));
+        // A saved 1150-point viewer must fit even on the 1024-point CI screen.
+        assert(NSWidth(original.frame)==MIN(NSWidth(visible),chosen.width));
+        assert(NSHeight(original.frame)==MIN(NSHeight(visible),chosen.height));
+        [original setContentSize:NSMakeSize(850,600)];
+        NSSize custom=original.frame.size;
+        [picker onClose:nil];
+        assert(NSEqualRects(original.frame,listFrame));
+        KMGraph reopened={0};
+        assert(kmRead(&reopened,fixture,strlen(fixture),&line));
+        [picker displayGraph:reopened name:@"Saved.csv" sourceData:nil original:nil];
+        assert(NSEqualSizes(original.frame.size,custom));
         [picker onClose:nil];
         assert(NSEqualRects(original.frame,listFrame) && picker.window==original);
         [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
