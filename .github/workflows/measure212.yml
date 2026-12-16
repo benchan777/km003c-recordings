@@ -1,0 +1,84 @@
+name: Measure Apple Silicon Mac build
+on:
+  push:
+    branches: [measure-mac-212]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: KM003C-Mac
+          run-id: 49724889857
+          github-token: ${{ github.token }}
+          path: package
+      - name: Compare signed bundles and chart compiler settings
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          curl --retry 3 -fsSL https://github.com/benchan777/km003c-recordings/releases/download/mac-v2.1.1/KM003C-Offline-Recordings-Mac-v2.1.1.zip -o old.zip
+          mv package/build.*/*.zip new.zip
+          echo "b46467cba0651ad138365e598f50811a0cae5be658f358601c9aa007a799c8c3  old.zip" | shasum -a 256 -c
+          echo "cc717a8b5f9050fcec59079e892792a04e0672ab2b862859b39347db58cfc0b6  new.zip" | shasum -a 256 -c
+          for v in old new; do
+            ditto -x -k "$v.zip" "$v"
+            bundle="$v/KM003C Offline Recordings.app"
+            codesign --verify --deep --strict "$bundle"
+            for bin in "$bundle/Contents/MacOS/"*; do test "$(lipo -archs "$bin")" = arm64; done
+            unzip -lv "$v.zip" | grep -E 'MacOS/[^/]+$|Assets.car|AppIcon.icns|files$'
+          done
+          cat >bench.c <<'C'
+          #define main chartTests
+          #include "ChartTest.c"
+          #undef main
+          #include <time.h>
+          int main(void){
+              char *csv=malloc(1200000), *p=csv;
+              p+=sprintf(p,"Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n");
+              for(int i=0;i<10000;i++)p+=sprintf(p,"11.90%d,1.92,22.85,6.2,%d,%d,%d\n",i%9,i,i,i*1000);
+              double sum=0;
+              for(int trial=0;trial<25;trial++){
+                  uint64_t start=clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+                  KMGraph g={0}; int line; assert(kmRead(&g,csv,p-csv,&line));
+                  for(int j=0;j<20;j++){
+                      kmSelectRange(&g,j*.03,j*.03+.25);
+                      KMChart c=kmChart(&g,KM_ALL,0,1280,820);
+                      for(int k=0;k<c.count;k++)sum+=c.axis[c.column[k]].high;
+                  }
+                  kmFree(&g);
+                  if(trial>=4)printf("%llu\n",(unsigned long long)(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)-start));
+              }
+              printf("%.8g\n",sum); free(csv);
+          }
+          C
+          clang -arch arm64 -O2 -Iapp bench.c -o old-chart
+          clang -arch arm64 -Os -flto -Wl,-dead_strip,-x -Iapp bench.c -o new-chart
+          for name in Chart Graph Progress; do
+            clang -arch arm64 -Os -flto -Wl,-dead_strip,-x "app/${name}Test.c" -o test
+            ./test android/app/src/test/resources/mac.csv
+          done
+          python3 - <<'PY'
+          from time import perf_counter_ns
+          from statistics import median
+          import subprocess as sp
+          data={v:[[],[]] for v in ('old','new')}
+          sums=set()
+          for v in ('old','new','new','old')*2:
+              exe=v+'/KM003C Offline Recordings.app/Contents/MacOS/offline-log'
+              for i in range(15):
+                  start=perf_counter_ns()
+                  sp.check_output([exe,'--version'])
+                  if i>=2:data[v][0].append(perf_counter_ns()-start)
+              times=sp.check_output(['./'+v+'-chart']).splitlines()
+              sums.add(times.pop())
+              data[v][1].extend(map(int,times))
+          assert len(sums)==1
+          for v,(helper,chart) in data.items():
+              print('BENCHMARK',v,'helper_ms',median(helper)/1e6,'chart_ms',median(chart)/1e6)
+          PY
