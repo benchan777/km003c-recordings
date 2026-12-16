@@ -1,0 +1,43 @@
+name: Publish Mac 2.1.0
+on:
+  push:
+    branches: [publish-mac-v2.1.0]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: KM003C-Mac
+          run-id: 49705617880
+          github-token: ${{ github.token }}
+          path: package
+      - name: Verify the tagged build and publish the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/mac-v2.1.0" --jq .sha)" = "b220a67d29aa390474bcd551e8dea08ff5148b36"
+          file=KM003C-Offline-Recordings-Mac-v2.1.0.zip
+          mv package/build.*/"$file" .
+          echo "e3c7184b84d5d393fd8f68b265edc9dbd5dea3ffd75d2edee0ad722d4b9c6cee  $file" | sha256sum -c
+          cat >notes.md <<'NOTES'
+          ## Mac 2.1.0 · New connection and recordings screens
+
+          - The start screen shows where to plug in the meter and lets you open a saved CSV offline.
+          - The connected screen shows the serial number, recording count and combined sample size.
+          - Recordings appear in descending numerical order. Select a recording and choose View Graph or Raw Graph.
+          - Both screens support light and dark appearances and keep the compact Mac toolbar.
+
+          Download **KM003C-Offline-Recordings-Mac-v2.1.0.zip**, unzip it and move the app to Applications. Requires macOS 12 or newer on Apple Silicon. The app is ad hoc signed and has no Apple notarization.
+
+          Tested with simulated meter data. Physical USB testing is still pending.
+
+          SHA-256 `e3c7184b84d5d393fd8f68b265edc9dbd5dea3ffd75d2edee0ad722d4b9c6cee`
+          NOTES
+          gh release create mac-v2.1.0 "$file" --verify-tag --title 'Mac v2.1.0 · New connection and recordings screens' --notes-file notes.md
