@@ -1,0 +1,44 @@
+name: Publish Mac 2.0.3
+on:
+  push:
+    branches: [publish-mac-v2.0.3]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: KM003C-Mac
+          run-id: 49702483457
+          github-token: ${{ github.token }}
+          path: package
+      - name: Verify the tagged build and publish the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/mac-v2.0.3" --jq .sha)" = "eba1d83475fa285572dc75bd46d3335b9c5d0804"
+          file=KM003C-Offline-Recordings-Mac-v2.0.3.zip
+          mv package/build.*/"$file" .
+          echo "60079ecf75de8164c530eab1fc15156107b261d1fb976872382b020401e7cb39  $file" | sha256sum -c
+          cat >notes.md <<'NOTES'
+          ## KM003C Offline Recordings for Mac 2.0.3 · Build 40
+
+          - The recordings list and graph viewer remember separate window sizes. Resize either view by dragging its window edge.
+          - The graph starts at 1280 × 820 points where space allows. Back restores the browsing window’s size and position. Full screen stays full screen.
+          - Open CSV, Refresh, Storage and Export have smaller symbols inside the same native toolbar controls.
+
+          The app uses new window preferences, so the old shared window size is reset on the first launch. USB transfers and CSV calculations are unchanged.
+
+          Download **KM003C-Offline-Recordings-Mac-v2.0.3.zip**, unzip it and move the app to Applications. Requires Apple Silicon and macOS 12 or newer. Ad hoc signed without Apple notarization.
+
+          Tested on an Apple Silicon runner with simulated meter data. Physical USB hardware was unavailable.
+
+          SHA-256 `60079ecf75de8164c530eab1fc15156107b261d1fb976872382b020401e7cb39`
+          NOTES
+          gh release create mac-v2.0.3 "$file" --verify-tag --title 'Mac v2.0.3 · Separate window sizes' --notes-file notes.md
