@@ -640,3 +640,12 @@ Time labels, measurement values and units along the graph axes are slightly larg
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.2.4.apk`
 - SHA-256 `d5850fb6d73def02c80e9f75ac5dfeca8a2311eb03d2ce344e4790eea4c293f6`
+
+## Mac 2.2.0 · Adaptive graph scales
+
+Adaptive Auto and navigator scales, Precision and Zero-based options, optional smoothing, timestamp gap detection, cached overview paths and simpler grid labels.
+
+- Build 45 · `mac-v2.2.0`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.2.0.zip`
+- SHA-256 `ce7c101eed85f5d581f5f0b998d00ee4ef56728f3993787fb928e83dba5207be`
