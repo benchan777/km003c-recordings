@@ -663,8 +663,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     [self.usbFallback invalidate];
     self.usbMonitor=nil;
 }
-// Only enter on a changed device list. Back to Devices rescans the
-// same list and must leave the picker open, including after read errors.
+// A single meter opens directly. Failed reads wait for an explicit retry.
 - (BOOL)openSingleMeter {
     if(self.meters.count!=1 || !self.devices || self.catalogView || self.window.attachedSheet || self.job)return NO;
     self.initial=0;
