@@ -663,8 +663,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     [self.usbFallback invalidate];
     self.usbMonitor=nil;
 }
-// Only enter on a changed device list. Back to Devices rescans the
-// same list and must leave the picker open, including after read errors.
+// A single meter opens directly. Failed reads wait for an explicit retry.
 - (BOOL)openSingleMeter {
     if(self.meters.count!=1 || !self.devices || self.catalogView || self.window.attachedSheet || self.job)return NO;
     self.initial=0;
@@ -1102,10 +1101,12 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         CGFloat header=MAX(26,ceil(NSHeight(self.table.headerView.frame)));
         // The outer page already handles the toolbar inset. Keep the list
         // snug around its last row, with a small margin below the card.
-        CGFloat covered=MAX(0,NSHeight(page.bounds)-NSHeight(self.window.contentLayoutRect));
+        // The full-size content view can still have its previous frame
+        // until the next layout pass. Reserve the compact toolbar then too.
+        CGFloat covered=MAX(40,NSHeight(self.window.frame)-NSHeight(self.window.contentLayoutRect));
         CGFloat height=y+32+8+header+ceil(bottom)+8+10;
         if([self canSizeWindow] && !self.status.length && !self.window.zoomed &&
-           NSHeight(page.bounds)>height+covered+12) {
+           NSHeight(self.window.frame)>height+covered+12) {
             NSRect frame=self.window.frame;
             CGFloat top=NSMaxY(frame);
             frame.size.height=MAX(self.window.contentMinSize.height,height+covered+6);

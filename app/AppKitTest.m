@@ -126,6 +126,7 @@ int main(void) {
         }
         [picker.window setContentSize:NSMakeSize(804,844)];
         picker.records=[many subarrayWithRange:NSMakeRange(0,11)];
+        picker.storageTotals=@{@"size":@"211.2 KB",@"readings":@"13,200",@"recordings":@"11"};
         picker.initial=0;
         [picker render];[picker.window display];
         snapshot(picker.window,@"ListEleven.png");
