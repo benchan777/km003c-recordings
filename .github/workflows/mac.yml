@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   appkit:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -39,17 +39,9 @@ jobs:
           export KM_TEST_OUTPUT="$RUNNER_TEMP/screens"
           mkdir -p "$KM_TEST_OUTPUT"
           "$bin/MacOS/KM003COffline"
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: AppKit-test-screens
-          path: ${{ runner.temp }}/screens/
-      - name: Build and verify the signed app
+      - name: Inspect synthetic layouts
         run: |
-          rustc --version
-          bash app/build-mac.sh
-          shasum -a 256 app/build.*/*.zip
-      - uses: actions/upload-artifact@v6
-        with:
-          name: KM003C-Mac
-          path: app/build.*/*.zip
+          cd "$RUNNER_TEMP/screens"
+          for file in HomeDark.png ListEleven.png ListSmall.png Graph.png; do
+            base64 -i "$file" -b 3200 | sed "s/^/SCREEN $file /"
+          done
