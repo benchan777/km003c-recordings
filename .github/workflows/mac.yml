@@ -7,11 +7,12 @@ permissions:
   contents: read
 jobs:
   appkit:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: eba1d83475fa285572dc75bd46d3335b9c5d0804
           persist-credentials: false
       - name: Select newest installed stable Xcode
         run: |
