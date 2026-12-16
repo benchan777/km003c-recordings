@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.3.0",
+            28,
+            "Adaptive graph scales",
+            "Choose Auto, Precision, Full range, Zero-based or custom limits. Smooth lines averages instantaneous readings only. The overview keeps peaks and shows timestamp gaps.",
+        ),
+        Release(
             "2.2.4",
             27,
             "Larger graph labels",

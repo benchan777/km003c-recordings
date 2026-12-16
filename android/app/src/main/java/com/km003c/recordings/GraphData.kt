@@ -46,6 +46,29 @@ class GraphData(
         Viewport(rows.first().ms.toDouble(), max(1L, rows.last().ms - rows.first().ms).toDouble())
     // Build full-recording axes on the same worker that parses the file.
     val allBands by lazy { bands(rows.indices, ALL_TRACES) }
+    // Lower median tolerates jitter and occasional interrupted intervals.
+    private val gapLimit = if (rows.size < 3) Double.POSITIVE_INFINITY else {
+        val intervals = LongArray(rows.lastIndex) { rows[it+1].ms - rows[it].ms }
+        intervals.sort()
+        intervals[intervals.lastIndex / 2] * 1.5
+    }
+
+    fun gapBefore(i: Int) = i > 0 && rows[i].ms - rows[i-1].ms > gapLimit
+
+    // Look beyond viewport edges, but never across a recording gap.
+    fun displayValue(i: Int, col: Int, smooth: Boolean): Double {
+        var sum = rows[i].values[col]
+        if (!smooth || col >= 4) return sum
+        var count = 1
+        for (direction in -1..1 step 2) for (distance in 1..2) {
+            val k = i + direction * distance
+            if (k !in rows.indices || gapBefore(if (direction < 0) k + 1 else k)) break
+            sum += rows[k].values[col]
+            count++
+        }
+        return sum / count
+    }
+
     val minSpan =
         (1..rows.lastIndex).minOfOrNull { rows[it].ms - rows[it - 1].ms }?.toDouble() ?: 1.0
 

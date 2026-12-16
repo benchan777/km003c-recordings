@@ -72,7 +72,7 @@ class GraphTest {
         assertTrue(d.rows.first().values.all { it >= 0 })
         assertTrue(
             d.bands(d.rows.indices, ALL_TRACES).items.all {
-                it.axis(ALL_TRACES, true, 6).bottom >= 0
+                it.axis(ALL_TRACES, ScaleMode.FULL, 6).bottom >= 0
             }
         )
     }

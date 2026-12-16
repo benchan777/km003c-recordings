@@ -36,19 +36,19 @@ class AxisTest {
         assertFalse(fixed.items[2].fixed)
         assertSame(source, d.withLimits(source, d.rows.indices, automaticAxes()))
         for (n in 3..12) {
-            val axis = fixed.items[0].axis(ALL_TRACES, false, n)
+            val axis = fixed.items[0].axis(ALL_TRACES, ScaleMode.MANUAL, n)
             assertEquals(14.662, axis.bottom, 0.0)
             assertEquals(14.666, axis.top, 0.0)
             assertEquals(n+1, axis.labels.distinct().size)
             assertEquals("14.666", axis.labels.first())
             assertEquals(1, axis.side(14.66))
             assertEquals(-1, axis.side(14.67))
-            val full = fixed.items[0].axis(ALL_TRACES, true, n)
+            val full = fixed.items[0].axis(ALL_TRACES, ScaleMode.FULL, n)
             assertTrue(full.top >= 14.669 && full.bottom <= 14.66)
         }
         val sub = 3..5
         val zoomed = d.withLimits(d.bands(sub,1), sub, fields)
         assertEquals(0,zoomed.clipped)
-        assertEquals(14.662,zoomed.items[0].axis(1,false,6).bottom,0.0)
+        assertEquals(14.662,zoomed.items[0].axis(1, ScaleMode.MANUAL,6).bottom,0.0)
     }
 }

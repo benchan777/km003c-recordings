@@ -649,3 +649,12 @@ Adaptive Auto and navigator scales, Precision and Zero-based options, optional s
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.2.0.zip`
 - SHA-256 `ce7c101eed85f5d581f5f0b998d00ee4ef56728f3993787fb928e83dba5207be`
+
+## Android 2.3.0 · Adaptive graph scales
+
+Adaptive Auto and navigator scales, Precision and Zero-based options, optional smoothing, timestamp gap detection, cached overview paths and simpler grid labels.
+
+- Build 28 · `android-v2.3.0`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.3.0.apk`
+- SHA-256 `6273fd3ad8f3bf5c2d49303eb228bdc2909e6ca66ca61e001608c3e02a6bf570`

@@ -17,6 +17,35 @@ import org.robolectric.annotation.*
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34, 37], qualifiers = "w412dp-h892dp-xxhdpi")
 class ViewerTest {
+    @Test fun navigatorReuse() {
+        val d = GraphData("Long",List(10000) { i ->
+            Reading(i*1000L, emptyList(), DoubleArray(6) { i%23 + it.toDouble() })
+        })
+        val paths = NavigatorPaths(d, d.allBands)
+        val size = androidx.compose.ui.geometry.Size(1100f, 140f)
+        val first = paths.lines(ALL_TRACES,size,3f)
+        val elapsed = kotlin.system.measureNanoTime {
+            repeat(240) { i ->
+                val window = d.section(i/480.0, .5+i/480.0)
+                d.bands(d.visible(window), DEFAULT_TRACES)
+                val lines = paths.lines(if (i%2==0) DEFAULT_TRACES else ALL_TRACES,size,3f)
+                lines.forEachIndexed { j, line -> Assert.assertSame(first[j],line) }
+            }
+        }
+        println("Navigator benchmark: 10000 samples, 240 pans, zero rebuilds, ${elapsed/1e6} ms")
+        Assert.assertNotSame(first.first(),paths.lines(ALL_TRACES,size*2f,3f).first())
+    }
+
+    @Test fun scaleModes() {
+        val d = sampleData()
+        rule.setContent { MaterialTheme { GraphViewer(d) {} } }
+        for (option in listOf("Smooth lines","Precision","Zero-based","Auto")) {
+            rule.onNodeWithContentDescription("Y-axis menu").performClick()
+            rule.onNodeWithText(option).performClick()
+        }
+        rule.onNodeWithText("3 off scale").assertIsDisplayed()
+        save("Smooth")
+    }
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     @Test
@@ -336,7 +365,7 @@ class ViewerTest {
         rule.onNodeWithText("Y-axis: Full").assertIsDisplayed()
         save("A04full")
         rule.onNodeWithContentDescription("Y-axis menu").performClick()
-        rule.onNodeWithText("Focus scale").performClick()
+        rule.onNodeWithText("Auto").performClick()
         rule.onNodeWithContentDescription("Measurement plot").performTouchInput {
             click(centerRight - Offset(3f, 0f))
         }

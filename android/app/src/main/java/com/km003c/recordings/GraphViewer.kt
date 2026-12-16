@@ -181,9 +181,11 @@ fun GraphViewer(
         }
     var window by rememberSaveable(initial, stateSaver = windowSaver) { mutableStateOf(data.full) }
     // Share horizontal navigation, but keep independent scales for each series.
-    val rawRange = rememberSaveable(initial) { mutableStateOf(initial.resets.isNotEmpty()) }
-    val processedRange = rememberSaveable(initial) { mutableStateOf(false) }
-    var fullRange by (if (data.rawMeter) rawRange else processedRange)
+    val rawRange = rememberSaveable(initial) { mutableStateOf(if (initial.resets.isNotEmpty()) ScaleMode.FULL else ScaleMode.AUTO) }
+    val processedRange = rememberSaveable(initial) { mutableStateOf(ScaleMode.AUTO) }
+    var mode by (if (data.rawMeter) rawRange else processedRange)
+    val fullRange = mode.allValues
+    var smooth by rememberSaveable(initial) { mutableStateOf(false) }
     fun inspect(index: Int) {
         if (index != selected) tick()
         selected = index
@@ -201,8 +203,10 @@ fun GraphViewer(
     var fields by (if (data.rawMeter) rawLimits else processedLimits)
     var editing by rememberSaveable(initial) { mutableStateOf(false) }
     var divisions by remember(data) { mutableIntStateOf(6) }
-    val bands = remember(data, visible, automatic, fields) { data.withLimits(automatic, visible, fields) }
-    val custom = bands.items.any { it.fixed }
+    val custom = automatic.items.any { fields.limits(it.metric) != null }
+    val bands = remember(data, visible, automatic, fields, mode) {
+        if (mode == ScaleMode.MANUAL) data.withLimits(automatic, visible, fields) else automatic
+    }
     fun change(w: Viewport) {
         if (window != w) {
             window = w
@@ -258,13 +262,18 @@ fun GraphViewer(
                 onClick = { expanded = true },
                 modifier = Modifier.width(96.dp).semantics {
                     contentDescription = "Y-axis menu"
-                    stateDescription = when { fullRange -> "Full range"; custom -> "Manual"; else -> "Automatic" }
+                    stateDescription = if (mode == ScaleMode.MANUAL) "Manual" else mode.title
                 },
                 contentPadding = PaddingValues(0.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(when { fullRange -> "Y-axis: Full"; custom -> "Y-axis •"; else -> "Y-axis" },
+                        Text(when (mode) {
+                            ScaleMode.FULL -> "Y-axis: Full"
+                            ScaleMode.MANUAL -> "Y-axis •"
+                            ScaleMode.PRECISION, ScaleMode.ZERO -> mode.title
+                            else -> "Y-axis"
+                        },
                             color = GraphAccent, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
                         Icon(Icons.Default.ArrowDropDown, null, tint = GraphAccent, modifier = Modifier.size(18.dp))
                     }
@@ -277,13 +286,20 @@ fun GraphViewer(
                     text = { Text("Edit limits…", color = PaleText) },
                     onClick = { expanded = false; editing = true },
                 )
+                for (option in ScaleMode.entries) {
+                    if (option == ScaleMode.NAVIGATOR || (option == ScaleMode.MANUAL && !custom)) continue
+                    DropdownMenuItem(
+                        text = { Text(option.title, color = if (mode == option) GraphAccent else PaleText) },
+                        trailingIcon = { if (mode == option) Text("✓", color = GraphAccent) },
+                        onClick = { expanded = false; mode = option },
+                    )
+                }
+                HorizontalDivider(color = Mesh)
                 DropdownMenuItem(
-                    text = { Text(when {
-                        !fullRange -> "Full range"
-                        custom -> "Restore limits"
-                        else -> "Focus scale"
-                    }, color = PaleText) },
-                    onClick = { expanded = false; fullRange = !fullRange },
+                    text = { Text("Smooth lines", color = PaleText) },
+                    trailingIcon = { Checkbox(smooth, null, colors = CheckboxDefaults.colors(
+                        checkedColor = GraphAccent, uncheckedColor = Pale, checkmarkColor = Night)) },
+                    onClick = { expanded = false; smooth = !smooth },
                 )
             }
         }
@@ -412,7 +428,7 @@ fun GraphViewer(
                                 index = (index + 1) % data.resets.size
                                 selected = target
                                 mask = mask or Metric.ENERGY.bit or Metric.CAPACITY.bit
-                                fullRange = true
+                                mode = ScaleMode.FULL
                             },
                             modifier = Modifier.fillMaxWidth().height(36.dp),
                             contentPadding = PaddingValues(0.dp),
@@ -453,7 +469,7 @@ fun GraphViewer(
                         selected,
                         mask,
                         bands,
-                        fullRange,
+                        mode, smooth,
                         Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                             divisions = plotDivisions(it.height.toFloat(), density.density)
                         },
@@ -519,13 +535,13 @@ fun GraphViewer(
             }
         }
         if (editing) {
-            val axes = remember(automatic, mask, divisions, fullRange) {
-                automatic.items.map { it.axis(mask, fullRange, divisions) }
+            val axes = remember(automatic, mask, divisions, mode) {
+                automatic.items.map { it.axis(mask, mode, divisions) }
             }
             AxisEditor(fields, axes, { editing = false }) {
                 fields = it
                 editing = false
-                fullRange = false
+                mode = if (it.any { field -> field.isNotBlank() }) ScaleMode.MANUAL else ScaleMode.AUTO
             }
         }
     }
@@ -614,7 +630,7 @@ private fun DrawScope.drawGrid(area: PlotArea, times: VisibleTimes) {
     )
 }
 
-private class Line(val path: Path, val marks: Path, val color: Color)
+internal class Line(val path: Path, val marks: Path, val color: Color)
 
 private fun buildLines(
     data: GraphData,
@@ -622,6 +638,7 @@ private fun buildLines(
     axes: List<TraceAxis>,
     r: Rect,
     d: Float,
+    smooth: Boolean = false,
 ): List<Line> {
     val visible = data.visible(window)
     return axes.map { a ->
@@ -634,9 +651,9 @@ private fun buildLines(
         data.traceIndices(visible, window, col, r.width) { i ->
             val row = data.rows[i]
             val x = r.left + (if (data.rows.size == 1) .5f else window.fraction(row.ms)) * r.width
-            val y = r.top + a.y(row.values[col]) * r.height
+            val y = r.top + a.y(row.values[col], data.displayValue(i, col, smooth)) * r.height
             val side = a.side(row.values[col])
-            if (i == visible.first || (a.band.fixed && !a.full && side != 0 && side == previousSide))
+            if (i == visible.first || data.gapBefore(i) || (a.band.fixed && !a.full && side != 0 && side == previousSide))
                 path.moveTo(x, y) else path.lineTo(x, y)
             previousSide = side
             if (side != 0 && (side != lastSide || x - lastX >= 7 * d)) {
@@ -653,7 +670,7 @@ private fun buildLines(
 }
 
 private fun plotDivisions(height: Float, density: Float) =
-    ((height / density - 52) / 40).toInt().coerceIn(3, 12)
+    ((height / density - 52) / 54).toInt().coerceIn(3, 8)
 
 @Composable
 private fun Plot(
@@ -662,7 +679,8 @@ private fun Plot(
     selected: Int,
     mask: Int,
     bands: Bands,
-    full: Boolean,
+    mode: ScaleMode,
+    smooth: Boolean,
     modifier: Modifier,
     select: (Int) -> Unit,
     change: (Viewport) -> Unit,
@@ -672,19 +690,19 @@ private fun Plot(
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
         val area =
-            remember(bands, full, width, height, d) {
+            remember(bands, mode, width, height, d) {
                 val n = plotDivisions(height, d)
-                PlotArea(bands.items.map { it.axis(mask, full, n) }, width, height, d)
+                PlotArea(bands.items.map { it.axis(mask, mode, n) }, width, height, d)
             }
         val bg =
-            remember(data, area, window) {
+            remember(data, area, window, smooth) {
                 val lines =
                     buildLines(
                         data,
                         window,
                         area.axes,
                         Rect(area.left, area.top, area.right, area.bottom),
-                        d,
+                        d, smooth,
                     )
                 Modifier.drawWithCache {
                     val stroke =
@@ -762,6 +780,26 @@ private fun Plot(
     }
 }
 
+// Immutable data owns the scale. Each size needs at most one raw path per metric.
+internal class NavigatorPaths(private val data: GraphData, all: Bands) {
+    private val axes = all.items.map { it.axis(ALL_TRACES, ScaleMode.NAVIGATOR, 8) }
+    private val cache = mutableMapOf<Metric, Line>()
+    private var bounds = Rect.Zero
+
+    fun lines(mask: Int, size: Size, density: Float): List<Line> {
+        val rect = Rect(0f, 4 * density, size.width, size.height - 4 * density)
+        if (rect != bounds) {
+            bounds = rect
+            cache.clear()
+        }
+        return axes.filter { mask.shows(it.metric) }.map { axis ->
+            cache.getOrPut(axis.metric) {
+                buildLines(data, data.full, listOf(axis), rect, density).single()
+            }
+        }
+    }
+}
+
 @Composable
 private fun Timeline(
     data: GraphData,
@@ -774,19 +812,11 @@ private fun Timeline(
 ) {
     val current by rememberUpdatedState(window)
     val latest by rememberUpdatedState(change)
+    val paths = remember(data) { NavigatorPaths(data, all) }
     val overview =
-        remember(data, mask) {
-            val axes =
-                all.items.filter { mask.shows(it.metric) }.map { it.axis(ALL_TRACES, true, 8) }
+        remember(paths, mask) {
             Modifier.drawWithCache {
-                val lines =
-                    buildLines(
-                        data,
-                        data.full,
-                        axes,
-                        Rect(0f, 4.dp.toPx(), size.width, size.height - 4.dp.toPx()),
-                        density,
-                    )
+                val lines = paths.lines(mask, size, density)
                 val stroke = Stroke(.85.dp.toPx(), join = StrokeJoin.Round)
                 onDrawBehind {
                     drawRect(Panel)

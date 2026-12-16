@@ -65,7 +65,7 @@ class ChartTest {
             val bands = d.bands(v, mask)
             assertEquals(Integer.bitCount(mask), bands.items.size)
             for (band in bands.items) for (full in listOf(false, true)) {
-                val axis = band.axis(mask, full, 7)
+                val axis = band.axis(mask, if (full) ScaleMode.FULL else ScaleMode.AUTO, 7)
                 assertTrue(axis.step > 0)
                 assertEquals(8, axis.labels.distinct().size)
                 for (i in v) {
@@ -90,11 +90,11 @@ class ChartTest {
         val bands = g.bands(rows.indices, DEFAULT_TRACES)
         assertEquals(3, bands.clipped)
         val v = bands.items.first()
-        val a = v.axis(DEFAULT_TRACES, false, 8)
+        val a = v.axis(DEFAULT_TRACES, ScaleMode.PRECISION, 8)
         assertEquals(14.664, a.bottom, 1e-6)
         assertEquals(14.696, a.top, 1e-6)
         assertEquals(1, a.side(.003))
-        assertEquals(0, v.axis(DEFAULT_TRACES, true, 8).side(.003))
+        assertEquals(0, v.axis(DEFAULT_TRACES, ScaleMode.FULL, 8).side(.003))
         val keep = mutableListOf<Int>()
         g.traceIndices(rows.indices, g.full, 0, 58f) { keep.add(it) }
         assertEquals(4375, keep.last())

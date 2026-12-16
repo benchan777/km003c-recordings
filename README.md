@@ -5,7 +5,7 @@ Browse saved POWER-Z KM003C recordings over USB, compare stored readings with co
 | Platform | Current version | Source and build instructions |
 | --- | --- | --- |
 | macOS 12+ on Apple Silicon | 2.2.0 (45) | [AppKit and JavaScript](app/) · [Build](app/BUILD.md) |
-| Android 11+ on ARM64 with USB host support | 2.2.4 (27) | [Kotlin and Compose](android/) · [Build and tests](android/README.md) |
+| Android 11+ on ARM64 with USB host support | 2.3.0 (28) | [Kotlin and Compose](android/) · [Build and tests](android/README.md) |
 | Shared protocol | km003c-rs 0.4.0 derivative | [Rust library and helper](km003c-rust/READ-ME-FIRST.md) · [Android bridge](android/native/) |
 
 Keep core features and export results consistent across platforms. Use native controls and navigation on each platform. Build the Mac app and helper for Apple Silicon only.
@@ -16,7 +16,7 @@ The raw graph reads stored samples directly. Raw JSON preserves signed counters 
 
 ## History
 
-[HISTORY.md](HISTORY.md) indexes 45 Mac and 27 Android releases with summaries, original package hashes, build numbers, and recovery notes. Use the annotated tags to inspect a milestone or compare two versions.
+[HISTORY.md](HISTORY.md) indexes 45 Mac and 28 Android releases with summaries, original package hashes, build numbers, and recovery notes. Use the annotated tags to inspect a milestone or compare two versions.
 
 ```sh
 git tag --list 'mac-v*' --sort=version:refname
