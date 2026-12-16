@@ -137,6 +137,9 @@ private val Muted = Color(0xffbcd4d2)
 internal fun seconds(ms: Int) =
     ms.toBigDecimal().movePointLeft(3).stripTrailingZeros().toPlainString()
 
+internal fun Recording.intervalText() =
+    if (ms > 0) "${seconds(ms)} s interval" else "Unknown interval"
+
 private fun duration(r: Recording): String {
     if (r.ms <= 0) return "Unknown duration"
     val s = (r.count - 1).coerceAtLeast(0).toLong() * r.ms / 1000
@@ -343,7 +346,9 @@ internal fun RecordingsScreen(
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Icon(androidx.compose.ui.res.painterResource(R.drawable.storage), null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(10.dp))
-                                    Text(if (rows.size == 1) "1 recording" else "${rows.size} recordings", Modifier.weight(1f))
+                                    val count = if (rows.size == 1) "1 recording" else "${rows.size} recordings"
+                                    Text("$count · ${storageSize(rows.sumOf { it.bytes })}",
+                                        Modifier.weight(1f).padding(end = 8.dp))
                                     Text("Storage", fontWeight = FontWeight.Medium)
                                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                                 }
@@ -384,7 +389,12 @@ internal fun RecordingsScreen(
                                     TraceIcon(colors.onSecondaryContainer)
                                 }
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                    Text(r.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(r.name, Modifier.weight(1f).padding(end = 8.dp),
+                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(r.intervalText(), style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant)
+                                    }
                                     Text(duration(r) + " · " + countText(r), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                                 }
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
@@ -417,7 +427,7 @@ internal fun RecordingActions(r: Recording, close: () -> Unit, view: () -> Unit,
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp, 0.dp, 22.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(r.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(duration(r) + " · " + countText(r) + if (valid) " · " + seconds(r.ms) + " s interval" else " · Unknown interval",
+            Text(duration(r) + " · " + countText(r) + " · " + r.intervalText(),
                 color = colors.onSurfaceVariant)
             val raw = format
             if (raw == null) {

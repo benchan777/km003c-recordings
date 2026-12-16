@@ -577,3 +577,12 @@ The start screen adds a meter illustration and a shortcut for opening saved CSVs
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.1.0.zip`
 - SHA-256 `e3c7184b84d5d393fd8f68b265edc9dbd5dea3ffd75d2edee0ad722d4b9c6cee`
+
+## Android 2.2.1 · Recordings at a glance
+
+Recordings appear in descending numerical order. Each card shows its sampling interval and the connected meter shows the combined size of all sample data.
+
+- Build 24 · `android-v2.2.1`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.2.1.apk`
+- SHA-256 `5a3bec8e70c8007a20b37baa17cbf885892283ecbfe2c1d291f226cac64c0c43`

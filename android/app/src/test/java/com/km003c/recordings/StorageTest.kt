@@ -8,6 +8,23 @@ class StorageTest {
     val second = first.copy(name = "A02.d", key = "b")
 
     @Test
+    fun numericOrderPreservesMeterKeys() {
+        val ten = first.copy(name = "A10.d", key = "ten")
+        val nine = second.copy(name = "A9.d", key = "nine")
+        val other = first.copy(name = "Unknown.d", key = "unknown")
+        val sorted = listOf(other, nine, first, ten, second).byRecordingNumber()
+        assertEquals(listOf("ten", "nine", "b", "original", "unknown"), sorted.map { it.key })
+        assertSame(ten, sorted.first())
+    }
+
+    @Test
+    fun intervalLabels() {
+        assertEquals("1 s interval", first.intervalText())
+        assertEquals("0.125 s interval", first.copy(ms = 125).intervalText())
+        assertEquals("Unknown interval", first.copy(ms = 0).intervalText())
+    }
+
+    @Test
     fun storageBytes() {
         assertEquals(70016L, first.bytes)
         assertEquals(1048560L, first.copy(count = 65535).bytes)

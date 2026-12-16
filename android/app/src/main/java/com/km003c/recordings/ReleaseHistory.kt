@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.2.1",
+            24,
+            "Recordings at a glance",
+            "Higher recording numbers appear first. See the sampling interval on each card and the combined sample size beside the recording count.",
+        ),
+        Release(
             "2.2.0",
             23,
             "Compare raw and processed readings",

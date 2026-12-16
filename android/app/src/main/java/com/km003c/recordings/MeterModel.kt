@@ -58,6 +58,11 @@ data class Recording(
     fun sameTiming(other: Recording) = count == other.count && ms == other.ms
 }
 
+// Sort whole records so graph and export requests keep their original USB metadata key.
+private val recordingNumber = Regex("""[0-9]+(?=\.[^.]+$|$)""")
+internal fun List<Recording>.byRecordingNumber() =
+    sortedByDescending { recordingNumber.find(it.name)?.value?.toLongOrNull() }
+
 internal fun catalog(bytes: ByteArray): List<Recording> {
     val rows = JSONArray(bytes.decodeToString())
     return List(rows.length()) { i ->
@@ -70,7 +75,7 @@ internal fun catalog(bytes: ByteArray): List<Recording> {
             m.getLong("limit"),
             m.getLong("reported"),
         )
-    }
+    }.byRecordingNumber()
 }
 
 data class Change(

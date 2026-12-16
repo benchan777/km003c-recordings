@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.2.0
+# KM003C Recordings for Android 2.2.1
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -16,6 +16,8 @@ measurements. These settings apply only to the open graph and leave exports unch
 Open More options > About, then What’s New. The Android release summaries are bundled with the app.
 
 ## On your phone
+
+Recordings appear in descending numerical order. Each card shows the sampling interval. The connected meter shows the combined size of the sample data alongside the recording count.
 
 1. Install the signed APK. If Android prompts you, allow installation from
    the browser or file manager you used. You can switch off this permission

@@ -194,8 +194,8 @@ class ViewerTest {
 
     private fun checkRecordings(dark: Boolean) {
         val rows = listOf(1614,4132,1126,4376,545,7681,6).mapIndexed { i, n ->
-            Recording("A0" + (7-i) + ".d", n, 1000, i.toString())
-        }
+            Recording("A0" + (7-i) + ".d", n, if (i == 0) 500 else 1000, i.toString())
+        }.reversed().byRecordingNumber()
         var picked = ""
         val saved = Saved("test.csv", android.net.Uri.parse("content://example/test.csv"), "text/csv")
         rule.setContent {
@@ -207,6 +207,8 @@ class ViewerTest {
                     { picked = "share" }, { picked = "saved" }, {}, { picked = it.name })
             }
         }
+        rule.onNodeWithText("7 recordings · ${storageSize(311680L)}").assertIsDisplayed()
+        rule.onNodeWithText("0.5 s interval").assertIsDisplayed()
         rule.onNodeWithText("Storage").performClick()
         Assert.assertEquals("storage", picked)
         rule.onNodeWithText("A07.d").performClick()
