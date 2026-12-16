@@ -1001,7 +1001,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         cell=[[NSTableCellView alloc] initWithFrame:NSZeroRect];
         cell.identifier=key;
         if(name) {
-            NSImageView *icon=glyph(self.devices?@"cable.connector":@"waveform",15,self.graphButton?kmMint():accent());
+            NSImageView *icon=glyph(self.devices?@"cable.connector":@"waveform",15,self.graphButton?kmBlue():accent());
             place(cell,icon,6,self.graphButton?9:11,20,20);
             cell.imageView=icon;
         }
@@ -1269,7 +1269,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         [stack.heightAnchor constraintGreaterThanOrEqualToConstant:375],
         [stack.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
         [stack.centerYAnchor constraintEqualToAnchor:root.centerYAnchor constant:banner/2]]];
-    KMHomePanel *hero=[KMHomePanel new];hero.teal=YES;
+    KMHomePanel *hero=[KMHomePanel new];hero.meterCard=YES;
     place(stack,hero,0,0,0,-130);
     kmIdentity(hero,NO,ready,ready?self.rows.firstObject:@"USB-C power meter");
     KMMeterArt *art=[KMMeterArt new];
@@ -1277,7 +1277,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     place(hero,panel([kmSecondary() colorWithAlphaComponent:.35],0),34,-99,-34,1);
     NSString *instruction=ready?@"View the recordings saved on this meter.":
         @"Connect the meter’s HID/PC port to your Mac with a USB-C data cable.";
-    NSTextField *hint=paragraph(instruction,ink());
+    NSTextField *hint=paragraph(instruction,kmMeterText());
     hint.font=[NSFont systemFontOfSize:16];
     hint.maximumNumberOfLines=2;
     hint.translatesAutoresizingMaskIntoConstraints=NO;
@@ -1286,12 +1286,13 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         [hint.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:38],
         [hint.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-238],
         [hint.centerYAnchor constraintEqualToAnchor:hero.bottomAnchor constant:-50]]];
-    self.primary=kmPrimaryButton(self.primaryTitle,self,@selector(onButton:));
-    self.primary.keyEquivalent=@"\r";
+    KMPrimaryButton *connect=kmPrimaryButton(self.primaryTitle,self,@selector(onButton:));
+    connect.handlesReturn=YES;
+    self.primary=connect;
     place(hero,self.primary,-32,-30,186,40);
     KMHomePanel *open=[KMHomePanel new];
     place(stack,open,0,-1,0,106);
-    place(open,glyph(@"folder",30,kmMint()),30,33,44,40);
+    place(open,glyph(@"folder",30,kmBlue()),30,33,44,40);
     place(open,text(@"Open a saved recording",18,NSFontWeightSemibold,ink()),91,25,-185,26);
     place(open,text(@"View a CSV without connecting a meter.",14,NSFontWeightRegular,muted()),91,55,-176,23);
     place(open,button(@"Open CSV…",self,@selector(openCSV:)),-30,33,134,40);
@@ -1368,11 +1369,11 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     else if(!start){
         NSView *box=panel(card(),16);
         place(root,box,24,top,-24,-74);
-        place(box,glyph(@"waveform",26,kmMint()),22,23,34,34);
+        place(box,glyph(@"waveform",26,kmBlue()),22,23,34,34);
         place(box,text(@"No saved recordings",17,NSFontWeightSemibold,ink()),74,22,-22,24);
         place(box,paragraph(@"Finish a recording on the meter, then refresh the list.",muted()),74,53,-32,50);
     }
-    if(!list)[self.window makeFirstResponder:self.primary];
+    if(!list)[self.window makeFirstResponder:start?nil:self.primary];
 }
 @end
 

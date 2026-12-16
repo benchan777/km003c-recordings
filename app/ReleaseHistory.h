@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.1.1", @42, @"Blue accents for recordings",
+          @"The meter card, primary actions and recording selection use a blue palette in both appearances. Check Connection keeps its rounded shape when you use Return."],
         @[@"2.1.0", @41, @"A new home for your recordings",
           @"Check the connection or open a CSV from the start screen. The connected meter card shows the serial number, recording count and sample size. Recordings appear in descending number order with quick access to Raw Graph and View Graph."],
         @[@"2.0.3", @40, @"Separate window sizes",

@@ -48,7 +48,11 @@ int main(void) {
         [picker render];
         [picker.window makeKeyAndOrderFront:nil];
         assert([picker.primary.title isEqual:@"Check Connection"]);
-        [picker onButton:picker.primary];
+        assert(!picker.primary.keyEquivalent.length);
+        NSEvent *enter=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+            modifierFlags:0 timestamp:0 windowNumber:picker.window.windowNumber context:nil
+            characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+        assert([picker.window.contentView performKeyEquivalent:enter]);
         assert([picker.captured[@"kind"] isEqual:@"devices"]);
         NSAppearance *dark=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         NSAppearance *light=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
