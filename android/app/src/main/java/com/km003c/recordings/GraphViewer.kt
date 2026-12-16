@@ -534,7 +534,7 @@ fun GraphViewer(
 private class PlotArea(val axes: List<TraceAxis>, width: Float, height: Float, val d: Float) {
     val split = (axes.size + 1) / 2
     val paint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (if (width / d < 500) 10f else 11f) * d }
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (if (width / d < 500) 11f else 12f) * d }
     val top = 24 * d
     val bottom = max(top + 1, height - 28 * d)
     val gap = (if (width / d < 500) 5 else 10) * d

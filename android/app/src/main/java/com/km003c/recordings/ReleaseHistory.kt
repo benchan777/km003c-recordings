@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.2.4",
+            27,
+            "Larger graph labels",
+            "Time labels, measurement values and units along the graph axes are slightly larger in portrait and landscape.",
+        ),
+        Release(
             "2.2.3",
             26,
             "Clearer graphs and recordings",

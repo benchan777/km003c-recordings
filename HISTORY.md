@@ -631,3 +631,12 @@ The graph and Y-axis editor use charcoal backgrounds with blue controls. Power t
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.2.3.apk`
 - SHA-256 `37067cb2ddbf7260cdb62d8611f9a82ebe70685f604de46ede6eadce2dd63327`
+
+## Android 2.2.4 · Larger graph labels
+
+Time labels, measurement values and units along the graph axes are slightly larger in portrait and landscape.
+
+- Build 27 · `android-v2.2.4`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.2.4.apk`
+- SHA-256 `d5850fb6d73def02c80e9f75ac5dfeca8a2311eb03d2ce344e4790eea4c293f6`
