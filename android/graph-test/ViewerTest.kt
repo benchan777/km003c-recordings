@@ -56,8 +56,10 @@ class ViewerTest {
                     "  ·  Installed"
             )
             .assertIsDisplayed()
-        rule.onNodeWithText("Android 17 support").assertIsDisplayed()
+        rule.onNodeWithText(androidReleases.first().title).assertIsDisplayed()
         save("WhatsNew")
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.indexOfFirst { it.version == "2.1.0" })
+        rule.onNodeWithText("Android 17 support").assertIsDisplayed()
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(androidReleases.lastIndex)
         rule.onNodeWithText("First Android release").assertIsDisplayed()
         rule.onNodeWithContentDescription("Back to About").performClick()
@@ -78,6 +80,17 @@ class ViewerTest {
         rule.onNodeWithText("2 A").assertExists()
         rule.onNodeWithText("0.006667 Wh").assertExists()
         save("Magnitude")
+    }
+
+    @Test
+    fun rawPowerFitsTileWithoutChangingSamples() {
+        val bytes = java.nio.ByteBuffer.allocate(32).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        repeat(2) { bytes.putInt(4671824).putInt(2853892).putInt(0).putInt(0) }
+        val graph = Samples(bytes.array(), 2).rawGraph("A11.d", 1000) {}
+        rule.setContent { MaterialTheme { GraphViewer(graph) {} } }
+        rule.onNodeWithText("13.3329 W").assertIsDisplayed()
+        Assert.assertEquals("13.332881139008", graph.rows.first().raw[2])
+        save("RawPower")
     }
 
     @Test
@@ -213,7 +226,10 @@ class ViewerTest {
         Assert.assertEquals("storage", picked)
         rule.onNodeWithText("A07.d").performClick()
         Assert.assertEquals("A07.d", picked)
-        rule.onNodeWithContentDescription("Open CSV").performClick()
+        val open = rule.onNodeWithContentDescription("Open CSV").assertIsDisplayed()
+        Assert.assertTrue(open.getUnclippedBoundsInRoot().bottom <=
+            rule.onNodeWithText("A07.d").getUnclippedBoundsInRoot().top)
+        open.performClick()
         Assert.assertEquals("csv", picked)
         save(if (dark) "DarkHome" else "LightHome")
         rule.onNodeWithContentDescription("More options").performClick()

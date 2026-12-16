@@ -283,8 +283,11 @@ internal fun RecordingsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text("Recordings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
+                title = { Text("Recordings", maxLines = 1, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = openCsv, enabled = !busy) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.folder), "Open CSV")
+                    }
                     IconButton(onClick = refresh, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More options") }
@@ -306,19 +309,11 @@ internal fun RecordingsScreen(
             )
         },
         snackbarHost = { SnackbarHost(messages) },
-        floatingActionButton = {
-            if (!busy) ExtendedFloatingActionButton(
-                text = { Text("Open CSV", fontWeight = FontWeight.SemiBold) },
-                icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.folder), "Open CSV") },
-                onClick = openCsv, containerColor = colors.secondaryContainer,
-                contentColor = colors.onSecondaryContainer, shape = CircleShape,
-            )
-        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 state = list, modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 108.dp),
+                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 16.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 item {

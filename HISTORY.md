@@ -622,3 +622,12 @@ Single meters open directly to the recordings list. The window trims unused spac
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.1.3.zip`
 - SHA-256 `86db43757491a49434a42b947a9f8fa74c096af3f6e533ecdad2e539631fd73a`
+
+## Android 2.2.3 · Clearer graphs and recordings
+
+The graph and Y-axis editor use charcoal backgrounds with blue controls. Power tiles show up to six significant digits without changing exported values. Open CSV sits beside Refresh in the top bar.
+
+- Build 26 · `android-v2.2.3`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.2.3.apk`
+- SHA-256 `37067cb2ddbf7260cdb62d8611f9a82ebe70685f604de46ede6eadce2dd63327`

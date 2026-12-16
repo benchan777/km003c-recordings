@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.2.3",
+            26,
+            "Clearer graphs and recordings",
+            "Graphs use charcoal backgrounds and blue controls. Power tiles show up to six significant digits without changing exports. Open CSV moves to the top bar so every recording stays visible.",
+        ),
+        Release(
             "2.2.2",
             25,
             "Smaller download",

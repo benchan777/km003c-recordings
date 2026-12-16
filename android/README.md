@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.2.2
+# KM003C Recordings for Android 2.2.3
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.

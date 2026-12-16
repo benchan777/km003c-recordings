@@ -30,8 +30,8 @@ internal fun AxisEditor(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        containerColor = Color(0xff192330), contentColor = Color(0xffc6d1df),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xff8898ab)) },
+        containerColor = Color(0xff242424), contentColor = Color(0xffd6d6d6),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xff999999)) },
     ) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
             Text("Y-axis limits", fontSize = 21.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
@@ -55,7 +55,7 @@ internal fun AxisEditor(
                             Text(m.title + " · " + m.unit, color = m.tint, lineHeight = 18.sp,
                                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             if (manual == null) Text(axisNumber(axis.bottom) + " – " + axisNumber(axis.top),
-                                color = Color(0xffb2c0d2), fontSize = 12.sp, lineHeight = 16.sp)
+                                color = Color(0xffc1c1c1), fontSize = 12.sp, lineHeight = 16.sp)
                         }
                         for (zoom in listOf(false, true)) {
                             val base = manual ?: AxisLimits(axis.bottom, axis.top)
@@ -91,10 +91,10 @@ internal fun AxisEditor(
                                     focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                                     errorTextColor = Color.White, focusedBorderColor = m.tint,
                                     focusedLabelColor = m.tint, cursorColor = m.tint,
-                                    unfocusedBorderColor = Color(0xff69798c),
-                                    unfocusedLabelColor = Color(0xffbfccdc),
-                                    unfocusedPlaceholderColor = Color(0xff9cabbc),
-                                    focusedPlaceholderColor = Color(0xff9cabbc),
+                                    unfocusedBorderColor = Color(0xff808080),
+                                    unfocusedLabelColor = Color(0xffcccccc),
+                                    unfocusedPlaceholderColor = Color(0xffaaaaaa),
+                                    focusedPlaceholderColor = Color(0xffaaaaaa),
                                     errorBorderColor = Color(0xffff9b98), errorLabelColor = Color(0xffff9b98),
                                 ),
                             )
@@ -106,11 +106,11 @@ internal fun AxisEditor(
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { draft = automaticAxes() }) { Text("Auto all", color = Color(0xff76efd1)) }
+                TextButton(onClick = { draft = automaticAxes() }) { Text("Auto all", color = GraphAccent) }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = dismiss) { Text("Cancel", color = Color.LightGray) }
                 Button(onClick = { apply(draft) }, enabled = valid, contentPadding = PaddingValues(horizontal = 14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xff76efd1), contentColor = Color(0xff102124))) {
+                    colors = ButtonDefaults.buttonColors(containerColor = GraphAccent, contentColor = Color(0xff102438))) {
                     Text("Apply")
                 }
             }

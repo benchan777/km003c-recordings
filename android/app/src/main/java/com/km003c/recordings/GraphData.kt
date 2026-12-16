@@ -1,6 +1,7 @@
 package com.km003c.recordings
 
 import java.io.Reader
+import java.math.MathContext
 import java.util.Locale
 import kotlin.math.*
 
@@ -14,6 +15,16 @@ enum class Metric(val title: String, val unit: String, val column: Int) {
 }
 
 class Reading(val ms: Long, val raw: List<String>, val values: DoubleArray)
+
+// Power comes from multiplying two six-decimal readings. Round only the tile.
+private val tilePrecision = MathContext(6)
+internal fun Reading.tileValue(metric: Metric): String {
+    val text = raw[metric.column]
+    if (metric != Metric.POWER || text.length <= 6) return text
+    val number = text.toBigDecimalOrNull() ?: return text
+    val rounded = number.round(tilePrecision).stripTrailingZeros()
+    return if (rounded.scale() in -5..9) rounded.toPlainString() else rounded.toString()
+}
 
 data class Viewport(val start: Double, val width: Double) {
     val end

@@ -31,10 +31,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
-private val Night = Color(0xff111924)
-private val Panel = Color(0xff192330)
-private val PaleText = Color(0xffe8eef7)
-private val Mesh = Color(0xff3a485a)
+private val Night = Color(0xff131313)
+private val TileBackground = Color(0xff242424)
+private val Panel = Color(0xff1e1e1e)
+private val PaleText = Color(0xffeaeaea)
+private val Mesh = Color(0xff454545)
 internal val Metric.tint
     get() =
         when (this) {
@@ -45,9 +46,9 @@ internal val Metric.tint
             Metric.CAPACITY -> Color(0xffba99ff)
             Metric.RESISTANCE -> Color(0xff56dce8)
         }
-private val Trace = Color(0xff76efd1)
+internal val GraphAccent = Color(0xff99ccff)
 private val Cursor = Color(0xffffc56b)
-private val Pale = Color(0xffb2c0d2)
+private val Pale = Color(0xffc1c1c1)
 private val windowSaver =
     listSaver<Viewport, Double>({ listOf(it.start, it.width) }, { Viewport(it[0], it[1]) })
 
@@ -83,14 +84,14 @@ private fun RowScope.Tile(
     solo: () -> Unit,
 ) {
     val shape = RoundedCornerShape(11.dp)
-    val value = reading.raw[m.column] + " " + m.unit
+    val value = remember(reading, m) { reading.tileValue(m) + " " + m.unit }
     val height = if (compact) 52.dp else 64.dp
     val density = LocalDensity.current
     BoxWithConstraints(
         Modifier.weight(1f)
             .height(height)
             .clip(shape)
-            .background(if (on) m.tint.copy(alpha = .12f).compositeOver(Panel) else Panel)
+            .background(if (on) m.tint.copy(alpha = .12f).compositeOver(TileBackground) else TileBackground)
             .border(1.dp, if (on) m.tint.copy(alpha = .74f) else Mesh, shape)
             .semantics { selected = on }
             .combinedClickable(
@@ -264,8 +265,8 @@ fun GraphViewer(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(when { fullRange -> "Y-axis: Full"; custom -> "Y-axis •"; else -> "Y-axis" },
-                            color = Trace, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
-                        Icon(Icons.Default.ArrowDropDown, null, tint = Trace, modifier = Modifier.size(18.dp))
+                            color = GraphAccent, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
+                        Icon(Icons.Default.ArrowDropDown, null, tint = GraphAccent, modifier = Modifier.size(18.dp))
                     }
                     if (off.isNotEmpty() && !fullRange)
                         Text(off, color = Cursor, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
@@ -291,18 +292,18 @@ fun GraphViewer(
             IconButton(onClick = { zoom(.5f) }, enabled = zoomed,
                 modifier = Modifier.semantics { contentDescription = "Zoom out" }) {
                 Canvas(Modifier.size(24.dp)) {
-                    drawLine(if (zoomed) Trace else Mesh, Offset(5.dp.toPx(), center.y),
+                    drawLine(if (zoomed) GraphAccent else Mesh, Offset(5.dp.toPx(), center.y),
                         Offset(19.dp.toPx(), center.y), 2.dp.toPx())
                 }
             }
             Spacer(Modifier.size(1.dp, 20.dp).background(Mesh))
             IconButton(onClick = { zoom(2f) }, enabled = window.width > data.minSpan) {
-                Icon(Icons.Default.Add, "Zoom in", tint = if (window.width > data.minSpan) Trace else Mesh)
+                Icon(Icons.Default.Add, "Zoom in", tint = if (window.width > data.minSpan) GraphAccent else Mesh)
             }
             Spacer(Modifier.size(1.dp, 20.dp).background(Mesh))
             TextButton(onClick = { change(data.full) }, enabled = zoomed,
                 contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("Reset", color = if (zoomed) Trace else Pale.copy(alpha = .55f), fontSize = 13.sp)
+                Text("Reset", color = if (zoomed) GraphAccent else Pale.copy(alpha = .55f), fontSize = 13.sp)
             }
         }
     }
@@ -354,12 +355,12 @@ fun GraphViewer(
                                 enabled = !saving,
                                 contentPadding = PaddingValues(horizontal = 5.dp),
                             ) {
-                                Text("Open CSV", color = Trace, maxLines = 1)
+                                Text("Open CSV", color = GraphAccent, maxLines = 1)
                             }
                         if (save != null)
                             TextButton(
                                 onClick = save,
-                                colors = ButtonDefaults.textButtonColors(containerColor = Trace, contentColor = Night),
+                                colors = ButtonDefaults.textButtonColors(containerColor = GraphAccent, contentColor = Night),
                                 enabled = !saving,
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
@@ -373,7 +374,7 @@ fun GraphViewer(
                     if (error != null || saved != null || status != null)
                         Text(
                             error ?: status ?: saved.orEmpty(),
-                            color = if (error != null) Cursor else Trace,
+                            color = if (error != null) Cursor else GraphAccent,
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             maxLines = 2,
@@ -392,7 +393,7 @@ fun GraphViewer(
                                     enabled = !saving,
                                     shape = SegmentedButtonDefaults.itemShape(i, 2),
                                     colors = SegmentedButtonDefaults.colors(
-                                        activeContainerColor = Trace, activeContentColor = Night,
+                                        activeContainerColor = GraphAccent, activeContentColor = Night,
                                         inactiveContainerColor = Night, inactiveContentColor = PaleText,
                                     ),
                                 ) { Text(label, maxLines = 1) }
@@ -418,7 +419,7 @@ fun GraphViewer(
                         ) {
                             val label = if (selected in data.uncertain || target in data.uncertain) "Uncertain Wh/Ah" else if (data.rawMeter) "Raw Wh/Ah" else "Adjusted Wh/Ah"
                             Text(label + "  ·  Jump to change " + (index + 1) + "/" + data.resets.size + " at " + time,
-                                 color = Trace, fontSize = 13.sp)
+                                 color = GraphAccent, fontSize = 13.sp)
                         }
                     }
                     val cols = if (wide) 6 else 3
@@ -484,7 +485,7 @@ fun GraphViewer(
                                     )
                                     Text(
                                         graphDuration(seconds),
-                                        color = if (i == 2 && zoomed) Trace else PaleText,
+                                        color = if (i == 2 && zoomed) GraphAccent else PaleText,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = with(density) { 13.dp.toSp() },
                                         lineHeight = with(density) { 17.dp.toSp() },

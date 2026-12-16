@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GraphTest {
+    @Test fun powerTilePreservesSamplePrecision() {
+        val row = Reading(0, listOf("4.671824", "2.853892", "13.332881139008"), doubleArrayOf())
+        assertEquals("13.3329", row.tileValue(Metric.POWER))
+        assertEquals("4.671824", row.tileValue(Metric.VOLTAGE))
+        assertEquals("13.332881139008", row.raw[2])
+    }
+
     val header = "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
 
     fun graph(vararg times: Long) =
