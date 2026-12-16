@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.0.3", @40, @"Separate window sizes",
+          @"Resize the recordings list and graph independently. The graph opens larger by default. Back restores the list’s previous size and position. Smaller toolbar icons leave more space inside the glass controls."],
         @[@"2.0.2", @39, @"Counter dropout recovery",
           @"Graphs and CSV bridge prolonged zero readings when the previous counter level returns. Jump to a flagged sample to compare uncertain Wh/Ah corrections with the original readings."],
         @[@"2.0.1", @38, @"Compact toolbar",

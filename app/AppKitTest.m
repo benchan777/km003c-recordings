@@ -27,11 +27,16 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        NSRect small=NSMakeRect(-1200,45,1050,720);
+        assert(NSEqualRects(kmFitFrame(NSMakeRect(-1600,-10,1280,820),small,NSMakeSize(710,580)),small));
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
         PZPicker *picker=[PZPicker new];
         [picker applicationWillFinishLaunching:[NSNotification notificationWithName:NSApplicationWillFinishLaunchingNotification object:NSApp]];
         picker.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
         picker.window.releasedWhenClosed=NO;
+        picker.window.contentMinSize=NSMakeSize(710,580);
+        [picker.window center];
         picker.devices=YES;picker.meters=@[];
         [picker render];
         [picker.window makeKeyAndOrderFront:nil];
@@ -43,6 +48,11 @@ int main(void) {
         [picker.window display];
         assert(picker.table.numberOfRows==1 && picker.table.menu.numberOfItems==5);
         assert([[picker.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Export"]);
+        for(NSToolbarItem *item in picker.window.toolbar.items){
+            if(![@[@"Open CSV",@"Refresh",@"Storage",@"Export"] containsObject:item.itemIdentifier])continue;
+            assert(item.image.isTemplate && NSEqualSizes(item.image.size,NSMakeSize(20,20)));
+            assert(item.image.TIFFRepresentation.length>0);
+        }
         snapshot(picker.window,@"Recordings.png");
         assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:0],5,2)));
         NSMutableArray *many=[NSMutableArray array];
@@ -72,8 +82,14 @@ int main(void) {
         NSDictionary *result=[job execute:@{@"kind":@"compareGraph",@"rawLog":log,@"rawGraph":@YES}];
         NSLog(@"Demo graph %@",result);
         assert(job.graphSource && !result[@"error"]);
+        NSWindow *original=picker.window;
+        NSRect listFrame=original.frame;
+        NSRect visible=original.screen.visibleFrame;
         [picker displayGraph:[job takeGraph] name:@"Demo.d" sourceData:job.graphSource original:log];
         KMGraphView *view=picker.activeGraph;
+        NSLog(@"List %@, graph %@, screen %@",NSStringFromRect(listFrame),NSStringFromRect(original.frame),NSStringFromRect(visible));
+        assert(original==picker.window && NSWidth(original.frame)==MIN(1280,NSWidth(visible)));
+        assert(NSHeight(original.frame)==MIN(820,NSHeight(visible)));
         assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
         if(@available(macOS 26.0,*)){
             assert([picker.window.contentView isKindOfClass:NSBackgroundExtensionView.class]);
@@ -85,8 +101,10 @@ int main(void) {
         assert([marker.title containsString:@"Uncertain Wh/Ah"]);
         [view zoomIn:nil];
         for(int i=0;i<2;i++){
+            NSRect modeFrame=original.frame;
             view.mode.selectedSegment=i;[picker compareGraph:view.mode];waitForGraph(picker);
             assert(view.rawMeter==i && view.sourceData.length);
+            assert(NSEqualRects(modeFrame,original.frame));
             [picker.window setContentSize:NSMakeSize(i?1150:710,580)];
             [picker.window display];
             NSRect frame=[view convertRect:view.bounds toView:nil];
@@ -95,9 +113,21 @@ int main(void) {
         }
         snapshot(picker.window,@"Graph.png");
         [view editLimits:nil];[view endLimits:nil];
+        NSSize chosen=original.frame.size;
         [picker onClose:nil];assert(!picker.catalogView && picker.table.window==picker.window);
         assert(!picker.activeGraph && !picker.window.titlebarAppearsTransparent);
         assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
+        assert(NSEqualRects(original.frame,listFrame));
+        assert(NSEqualSizes(NSSizeFromString([NSUserDefaults.standardUserDefaults stringForKey:KMGraphSizeKey]),chosen));
+        KMGraph csv={0};int line=0;
+        const char *fixture="Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n5,1,5,5,0,0,0\n";
+        assert(kmRead(&csv,fixture,strlen(fixture),&line));
+        [picker displayGraph:csv name:@"Saved.csv" sourceData:nil original:nil];
+        assert(NSEqualSizes(original.frame.size,chosen));
+        [picker onClose:nil];
+        assert(NSEqualRects(original.frame,listFrame) && picker.window==original);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
+        [NSWindow removeFrameUsingName:KMCatalogFrameName];
         picker.job=[KMJob new];
         [picker beginProgress:@"Demo.csv" graph:NO];
         [picker.job stage:@"Downloading over USB" done:4 total:8];

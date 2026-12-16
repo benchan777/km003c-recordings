@@ -51,6 +51,22 @@ static NSImage *symbol(NSString *name,CGFloat size) {
     return [i imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size
                                                                                          weight:NSFontWeightMedium]];
 }
+// AppKit scales toolbar symbols to a standard slot. Give only the artwork
+// an inset so the native glass group, menu arrow and hit targets stay intact.
+static NSImage *toolbarImage(NSString *name) {
+    NSImage *source=symbol(name,14);
+    CGFloat longest=MAX(source.size.width,source.size.height);
+    if(longest<=0)return source;
+    CGFloat scale=16.0/longest;
+    NSSize size=NSMakeSize(source.size.width*scale,source.size.height*scale);
+    NSImage *image=[NSImage imageWithSize:NSMakeSize(20,20) flipped:NO drawingHandler:^BOOL(NSRect rect){
+        NSRect dest=NSMakeRect(NSMidX(rect)-size.width/2,NSMidY(rect)-size.height/2,size.width,size.height);
+        [source drawInRect:dest fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        return YES;
+    }];
+    image.template=YES;
+    return image;
+}
 static NSImageView *glyph(NSString *name,CGFloat size,NSColor *color) {
     NSImageView *image=[NSImageView imageViewWithImage:symbol(name,size)];
     image.contentTintColor=color;
@@ -178,6 +194,9 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic,strong) NSButton *cancelButton,*confirmButton;
 @property(nonatomic,strong) NSWindow *window, *sheet;
 @property(nonatomic,strong) NSView *catalogView;
+@property(nonatomic) NSRect catalogFrame;
+@property(nonatomic) NSSize appliedGraphSize;
+@property(nonatomic) BOOL fullScreenTransition,graphBeforeFullScreen;
 @property(nonatomic,weak) KMGraphView *activeGraph;
 @property(nonatomic) NSInteger loadTicket;
 @property(nonatomic,strong) NSTableView *table;
@@ -193,7 +212,73 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 @property(nonatomic) BOOL devices,storage,finished;
 @end
 
+// Only the catalog stores its position. Open the viewer on the display
+// containing the current window, even after a change of monitors.
+static NSString *const KMCatalogFrameName=@"PZ.Catalog.1";
+static NSString *const KMGraphSizeKey=@"PZ.GraphSize.1";
+
+static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
+    if(NSIsEmptyRect(visible))return frame;
+    frame.size.width=MIN(NSWidth(visible),MAX(minimum.width,NSWidth(frame)));
+    frame.size.height=MIN(NSHeight(visible),MAX(minimum.height,NSHeight(frame)));
+    frame.origin.x=MAX(NSMinX(visible),MIN(NSMinX(frame),NSMaxX(visible)-NSWidth(frame)));
+    frame.origin.y=MAX(NSMinY(visible),MIN(NSMinY(frame),NSMaxY(visible)-NSHeight(frame)));
+    return frame;
+}
+
 @implementation PZPicker
+- (BOOL)canSizeWindow {
+    return !self.fullScreenTransition && !(self.window.styleMask & NSWindowStyleMaskFullScreen);
+}
+- (void)rememberWindowFrame {
+    if(![self canSizeWindow])return;
+    NSRect frame=self.window.frame;
+    if(self.catalogView){
+        // A screen-size clamp alone should not replace a larger preference.
+        if(!NSEqualSizes(frame.size,self.appliedGraphSize)){
+            [NSUserDefaults.standardUserDefaults setObject:NSStringFromSize(frame.size) forKey:KMGraphSizeKey];
+            self.appliedGraphSize=frame.size;
+        }
+    }else{
+        self.catalogFrame=frame;
+        [self.window saveFrameUsingName:KMCatalogFrameName];
+    }
+}
+- (void)applyPageFrame {
+    if(![self canSizeWindow])return;
+    NSWindow *window=self.window;
+    NSScreen *screen=window.screen?:NSScreen.mainScreen;
+    NSRect visible=screen.visibleFrame, current=window.frame;
+    NSRect target=self.catalogFrame;
+    if(self.catalogView){
+        NSString *stored=[NSUserDefaults.standardUserDefaults stringForKey:KMGraphSizeKey];
+        NSSize size=stored?NSSizeFromString(stored):NSZeroSize;
+        if(!isfinite(size.width) || !isfinite(size.height) || size.width<=0 || size.height<=0)
+            size=NSMakeSize(1280,820);
+        target=NSMakeRect(round(NSMidX(current)-size.width/2),round(NSMidY(current)-size.height/2),
+                          size.width,size.height);
+    }
+    if(NSIsEmptyRect(target))return;
+    NSSize minimum=[window frameRectForContentRect:(NSRect){NSZeroPoint,window.contentMinSize}].size;
+    target=kmFitFrame(target,visible,minimum);
+    if(!NSEqualRects(current,target))
+        [window setFrame:target display:NO animate:NO];
+    if(self.catalogView)self.appliedGraphSize=window.frame.size;
+}
+- (void)windowWillEnterFullScreen:(NSNotification *)note {
+    [self rememberWindowFrame];
+    self.graphBeforeFullScreen=self.catalogView!=nil;
+    self.fullScreenTransition=YES;
+}
+- (void)windowDidEnterFullScreen:(NSNotification *)note {self.fullScreenTransition=NO;}
+- (void)windowWillExitFullScreen:(NSNotification *)note {self.fullScreenTransition=YES;}
+- (void)windowDidExitFullScreen:(NSNotification *)note {
+    self.fullScreenTransition=NO;
+    if(self.graphBeforeFullScreen!=(self.catalogView!=nil))[self applyPageFrame];
+}
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {self.fullScreenTransition=NO;}
+- (void)windowDidFailToExitFullScreen:(NSWindow *)window {self.fullScreenTransition=NO;}
+
 - (NSInteger)selection {
     if(self.table) return self.table.selectedRow;
     return self.rows.count?0:-1;
@@ -553,6 +638,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         name:NSWorkspaceDidWakeNotification object:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [self rememberWindowFrame];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [self.usbFallback invalidate];
@@ -603,6 +689,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         else [self closeSheet:nil];
     } else if(self.catalogView){
         if(self.job)return;
+        [self rememberWindowFrame];
         self.loadTicket++;
         if([self.catalogView isKindOfClass:NSScrollView.class])
             self.window.styleMask|=NSWindowStyleMaskFullSizeContentView;
@@ -610,16 +697,20 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         self.activeGraph=nil;
         self.window.titlebarAppearsTransparent=NO;
         self.window.appearance=nil;
-        self.window.contentView=self.catalogView;
+        NSView *catalog=self.catalogView;
         self.catalogView=nil;
         if(self.usbPending)[self scheduleUSBCheck:0];
         self.window.acceptsMouseMovedEvents=NO;
         [self updateToolbar];
+        [self applyPageFrame];
+        self.window.contentView=catalog;
         [self.window makeFirstResponder:self.table?:self.primary];
     } else [self navigate:self.back];
 }
 - (void)displayGraph:(KMGraph)g name:(NSString *)name sourceData:(NSData *)source original:(NSString *)original {
-    if(!self.catalogView){
+    BOOL entering=!self.catalogView;
+    if(entering){
+        [self rememberWindowFrame];
         self.catalogView=self.window.contentView;
     }
     KMGraphView *graph=[[KMGraphView alloc] initWithGraph:g title:name owner:self sourceData:source];
@@ -641,6 +732,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.window.title=name;
     self.window.subtitle=g.rawMeter?@"Raw meter samples":source?@"CSV preview":@"CSV graph";
     [self updateToolbar];
+    if(entering)[self applyPageFrame];
     self.window.acceptsMouseMovedEvents=YES;
     [self.window makeFirstResponder:graph];
 }
@@ -1086,7 +1178,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
         item.action=item.navigational?@selector(onClose:):[key isEqual:@"Refresh"]?@selector(refreshMeter:):
                     [key isEqual:@"Storage"]?@selector(storagePage:):@selector(openCSV:);
     }
-    item.label=key;item.image=symbol(images[key],14);
+    item.label=key;item.image=item.navigational?symbol(images[key],14):toolbarImage(images[key]);
     item.toolTip=item.navigational?(self.catalogView?@"Back":self.back):[key isEqual:@"Open CSV"]?@"Open CSV (⌘O)":key;
     return item;
 }
@@ -1131,7 +1223,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
     self.window.delegate=self;self.window.releasedWhenClosed=NO;
     self.window.backgroundColor=paper();
     [self.window center];
-    [self.window setFrameAutosaveName:@"PZ.Main.17"];
+    [self.window setFrameUsingName:KMCatalogFrameName];
     self.meters=@[];self.devices=YES;
     [self render];
     [self.window makeKeyAndOrderFront:nil];

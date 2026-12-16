@@ -36,7 +36,10 @@ output="bad data";assert(perform("about").error);assert(perform("catalog").error
 const picker=fs.readFileSync(__dirname+"/Picker.m","utf8");
 assert.equal(picker.match(/self.window\s*=/g).length,1);
 assert.equal(picker.match(/makeKeyAndOrderFront:/g).length,1);
-assert(!/orderOut:|setFrame:|runModal|waitUntilExit|NSApp stop|NSTask/.test(picker));
+assert(!/orderOut:|runModal|waitUntilExit|NSApp stop|NSTask/.test(picker));
+assert.equal(picker.match(/setFrame:/g).length,1);
+assert(picker.includes("if(entering)[self applyPageFrame]"));
+assert(!picker.includes("setFrameAutosaveName:"));
 assert(picker.includes("dispatch_async(dispatch_get_global_queue") && picker.includes("[job execute:request]"));
 console.log("Device list, empty and populated catalogs, duration and window lifecycle checks passed.");
 

@@ -1,4 +1,4 @@
-KM003C Offline Recordings for Mac 2.0.2
+KM003C Offline Recordings for Mac 2.0.3
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
@@ -7,6 +7,10 @@ KM003C Offline Recordings for Mac 2.0.2
    meters, select a meter and click List Recordings.
 4. Select a recording, open Export in the toolbar, choose CSV or raw JSON and pick where to
    save it. Use the Back arrow to switch back to the meter picker.
+
+Resize the recordings list and graph independently. The graph starts at
+1280 by 820 points, limited by the available display. Back restores the
+list window. The app remembers each size across launches.
 
 Choose Y-axis > Edit Limits to set both limits for a visible measurement. Use + or − to zoom
 vertically. Time zoom and pan preserve the chosen limits. Full Range temporarily
