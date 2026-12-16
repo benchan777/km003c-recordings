@@ -54,7 +54,7 @@ const passive=picker.slice(picker.indexOf("- (void)checkUSB"), picker.indexOf("-
 assert(passive.includes("self.job || self.window.attachedSheet"));
 assert(passive.includes("self.finished || self.catalogView"));
 assert(passive.includes("revision!=self.usbRevision || ticket!=self.loadTicket"));
-assert(passive.includes("if(!self.devices && index!=NSNotFound)return;"));
+assert(passive.includes("if(!self.devices && index!=NSNotFound){") && passive.includes("[self updateToolbar]"));
 assert(picker.includes("if(self.usbPending)[self scheduleUSBCheck:0]"));
 assert(!passive.includes("[self scan]"));
 for(const attached of [[],[meter],[meter,other],[other],[],[meter]]) {

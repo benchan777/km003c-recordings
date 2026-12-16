@@ -67,8 +67,16 @@ int main(void) {
         snapshot(picker.window,@"HomeSmall.png");
         picker.status=nil;
         [picker.window setFrame:normal display:YES];
+        picker.meters=@[@{@"label":@"Demo"}];
+        [picker render];
+        assert([picker.captured[@"kind"] isEqual:@"catalog"]);
+        picker.status=@"USB read failed.";
+        [picker render];
+        assert([picker.primary.title isEqual:@"Retry"]);
+        assert(picker.window.firstResponder!=picker.primary);
+        picker.status=nil;
         picker.devices=NO;
-        picker.device=@{@"label":@"Demo"};
+        picker.device=picker.meters.firstObject;
         picker.records=@[@{@"name":@"Demo.d",@"interval":@"1 s",@"duration":@"7s",@"readings":@"8",@"size":@"128 bytes"}];
         picker.storageTotals=@{@"size":@"128 bytes",@"readings":@"8",@"recordings":@"1"};
         [picker render];
@@ -80,6 +88,12 @@ int main(void) {
             assert(item.image.isTemplate && NSEqualSizes(item.image.size,NSMakeSize(20,20)));
             assert(item.image.TIFFRepresentation.length>0);
         }
+        assert(![[picker.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Back"]);
+        picker.meters=@[picker.device,@{@"label":@"Second"}];
+        [picker updateToolbar];
+        assert([[picker.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Back"]);
+        picker.meters=@[picker.device];
+        [picker updateToolbar];
         snapshot(picker.window,@"Recordings.png");
         assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:0],5,2)));
         picker.device=@{@"label":@"Serial 000123"};
@@ -110,6 +124,16 @@ int main(void) {
             record[@"name"]=[NSString stringWithFormat:@"Demo%02d.d",i];
             [many addObject:record];
         }
+        [picker.window setContentSize:NSMakeSize(804,844)];
+        picker.records=[many subarrayWithRange:NSMakeRange(0,11)];
+        picker.initial=0;
+        [picker render];[picker.window display];
+        snapshot(picker.window,@"ListEleven.png");
+        NSLog(@"Eleven rows: frame %@ last %@ visible %@",NSStringFromRect(picker.window.frame),
+              NSStringFromRect([picker.table rectOfRow:10]),NSStringFromRect(picker.table.visibleRect));
+        assert(NSHeight(picker.window.frame)<800);
+        assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:10],5,2)));
+        [picker.window setFrame:normal display:YES];
         picker.records=many;picker.initial=43;
         [picker render];[picker.window display];
         NSScrollView *page=(NSScrollView *)picker.window.contentView;

@@ -444,7 +444,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
                     self.primary.title=self.primaryTitle;
                     self.primary.enabled=YES;
                     self.table.enabled=YES;
-                    [self.window makeFirstResponder:self.table?:self.primary];
+                    [self.window makeFirstResponder:self.table];
                     return;
                 }
                 NSString *error=reply[@"error"];
@@ -619,7 +619,11 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
                 self.meters=next;
                 NSUInteger index=selected?[next indexOfObject:selected]:NSNotFound;
                 // Another meter changed. Preserve the active catalog and selection.
-                if(!self.devices && index!=NSNotFound)return;
+                if(!self.devices && index!=NSNotFound){
+                    // A second meter can appear or disappear without changing the open list.
+                    [self updateToolbar];
+                    return;
+                }
                 self.initial=index==NSNotFound?0:(NSInteger)index;
                 self.status=nil;
                 self.savedCSV=nil;
@@ -676,6 +680,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     if(self.job || self.window.attachedSheet)return;
     self.loadTicket++;
     if([action isEqual:@"Check Connection"] || [action isEqual:@"Refresh"]) { [self scan];return; }
+    if([action isEqual:@"Retry"]){[self openSingleMeter];return;}
     if([action isEqual:@"List Recordings"]) {
         if(self.selection<0)return;
         self.initial=self.selection;
@@ -719,7 +724,9 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         [self updateToolbar];
         [self applyPageFrame];
         self.window.contentView=catalog;
-        [self.window makeFirstResponder:self.table?:self.primary];
+        [self.window makeFirstResponder:self.table];
+    } else if(!self.storage && !self.devices && self.meters.count<=1) {
+        [self navigate:@"Quit"];
     } else [self navigate:self.back];
 }
 - (void)displayGraph:(KMGraph)g name:(NSString *)name sourceData:(NSData *)source original:(NSString *)original {
@@ -1092,11 +1099,21 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         CGFloat bottom=NSMaxY([self.table rectOfRow:self.rows.count-1]);
         // AppKit installs the column header on the next layout pass. Reserve
         // it explicitly so the last row is never clipped on initial display.
-        CGFloat header=MAX(36,NSHeight(self.table.headerView.frame));
-        // The full-size document also spans the toolbar's covered area.
+        CGFloat header=MAX(26,ceil(NSHeight(self.table.headerView.frame)));
+        // The outer page already handles the toolbar inset. Keep the list
+        // snug around its last row, with a small margin below the card.
         CGFloat covered=MAX(0,NSHeight(page.bounds)-NSHeight(self.window.contentLayoutRect));
-        CGFloat height=covered+y+32+8+header+ceil(bottom)+8+10;
-        [root setFrameSize:NSMakeSize(NSWidth(root.bounds),MAX(height,420))];
+        CGFloat height=y+32+8+header+ceil(bottom)+8+10;
+        if([self canSizeWindow] && !self.status.length && !self.window.zoomed &&
+           NSHeight(page.bounds)>height+covered+12) {
+            NSRect frame=self.window.frame;
+            CGFloat top=NSMaxY(frame);
+            frame.size.height=MAX(self.window.contentMinSize.height,height+covered+6);
+            frame.origin.y=top-frame.size.height;
+            self.catalogFrame=frame;
+            [self applyPageFrame];
+        }
+        [root setFrameSize:NSMakeSize(NSWidth(root.bounds),height)];
         [root layoutSubtreeIfNeeded];
         [page tile];
         [root scrollPoint:NSMakePoint(0,-page.contentInsets.top)];
@@ -1146,7 +1163,8 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
 }
 - (void)refreshMeter:(id)sender {
     if(self.job || self.catalogView || self.window.attachedSheet)return;
-    if(self.devices)[self scan];
+    if(self.devices && self.meters.count==1)[self openSingleMeter];
+    else if(self.devices)[self scan];
     else [self run:@{@"kind":@"catalog",@"device":self.device} destination:nil];
 }
 - (void)storagePage:(id)sender { [self navigate:@"Browse Storage"]; }
@@ -1171,7 +1189,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
 }
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
     NSMutableArray *items=[NSMutableArray array];
-    if(!self.devices || self.catalogView)[items addObject:@"Back"];
+    if(self.catalogView || self.storage || (!self.devices && self.meters.count>1))[items addObject:@"Back"];
     [items addObject:NSToolbarFlexibleSpaceItemIdentifier];
     [items addObject:@"Open CSV"];
     if(!self.catalogView){
@@ -1275,7 +1293,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     KMMeterArt *art=[KMMeterArt new];
     place(hero,art,-34,22,242,-109);
     place(hero,panel([kmSecondary() colorWithAlphaComponent:.35],0),34,-99,-34,1);
-    NSString *instruction=ready?@"View the recordings saved on this meter.":
+    NSString *instruction=ready?@"Couldn’t load recordings. Check the USB connection and try again.":
         @"Connect the meter’s HID/PC port to your Mac with a USB-C data cable.";
     NSTextField *hint=paragraph(instruction,kmMeterText());
     hint.font=[NSFont systemFontOfSize:16];
@@ -1298,12 +1316,14 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     place(open,button(@"Open CSV…",self,@selector(openCSV:)),-30,33,134,40);
 }
 - (void)render {
+    // A single connected meter needs a separate page only for a failed read.
+    if(self.devices && self.meters.count==1 && !self.status.length && [self openSingleMeter])return;
     self.table.delegate=nil;self.table.dataSource=nil;
     self.table=nil;self.primary=nil;self.graphButton=nil;self.rawGraphButton=nil;
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
         self.back=@"Quit";
-        self.primaryTitle=self.rows.count?@"List Recordings":@"Check Connection";
+        self.primaryTitle=self.rows.count>1?@"List Recordings":self.rows.count?@"Retry":@"Check Connection";
         self.data=@{@"status":self.status?:@"",@"devices":self.rows};
     } else {
         self.rows=[self.records valueForKey:@"name"];

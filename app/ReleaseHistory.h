@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.1.3", @44, @"A more compact recordings window",
+          @"Recordings opens directly for a single meter. The window trims unused space below the list and avoids focusing the connection button automatically. Graphs use a charcoal background with the same trace colors."],
         @[@"2.1.2", @43, @"Smaller Mac download",
           @"The app and USB helper use less space. The layered icon, graph viewer, recording controls and export formats are unchanged."],
         @[@"2.1.1", @42, @"Blue accents for recordings",

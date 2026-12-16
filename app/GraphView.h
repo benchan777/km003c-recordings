@@ -5,7 +5,7 @@
 static NSString *const kmNames[]={@"Voltage",@"Current",@"Power",@"Resistance",@"Energy",@"Capacity"};
 static NSString *const kmUnits[]={@"V",@"A",@"W",@"Ω",@"Wh",@"Ah"};
 static NSColor *amber(void){return rgb(0xffc56b);}
-static NSColor *pale(void){return rgb(0xb2c0d2);}
+static NSColor *pale(void){return rgb(0xc1c1c1);}
 static NSString *kmDurationText(int64_t seconds) {
     char text[48];
     kmFormatDuration(seconds,text);
@@ -74,7 +74,7 @@ static NSString *kmAxisTick(KMAxis a,int j,int divisions,BOOL fixed) {
     int col=(int)self.tag;
     NSColor *color=kmColor(col);
     CGFloat w=NSWidth(self.bounds),pad=w<124?8:12;
-    fill(b,10,rgb(0x1b2431));
+    fill(b,10,rgb(0x242424));
     if(self.chosen || self.isHighlighted) {
         fill(b,10,[color colorWithAlphaComponent:self.isHighlighted?.24:.115]);
         kmOutline(b,10,[color colorWithAlphaComponent:.63],1.1);
@@ -82,14 +82,14 @@ static NSString *kmAxisTick(KMAxis a,int j,int divisions,BOOL fixed) {
     NSRect indicator=NSMakeRect(pad,12,12,12);
     if(self.chosen){
         fill(indicator,3,color);
-        graphLine(NSMakePoint(pad+2.5,18),NSMakePoint(pad+5,20.5),rgb(0x0f1923),1.7);
-        graphLine(NSMakePoint(pad+4.3,20.5),NSMakePoint(pad+9.5,15.4),rgb(0x0f1923),1.7);
+        graphLine(NSMakePoint(pad+2.5,18),NSMakePoint(pad+5,20.5),rgb(0x151515),1.7);
+        graphLine(NSMakePoint(pad+4.3,20.5),NSMakePoint(pad+9.5,15.4),rgb(0x151515),1.7);
     }else kmOutline(indicator,3,[color colorWithAlphaComponent:.85],1.2);
     graphLabel(kmNames[col],pad+18,9,w-2*pad-16,w<124?11:12,NSFontWeightSemibold,
                self.chosen?color:pale(),NSTextAlignmentLeft);
     CGFloat size=kmFit(self.reading,w-2*pad,MIN(23,w*.145),9);
     graphLabel(self.reading,pad,41-.54*size,w-2*pad+1,size,NSFontWeightSemibold,
-               self.chosen?rgb(0xf7fbff):rgb(0xa3b0c0),NSTextAlignmentLeft);
+               self.chosen?rgb(0xf7fbff):rgb(0xb0b0b0),NSTextAlignmentLeft);
 }
 @end
 
@@ -587,7 +587,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)drawAxes {
     NSRect r=self.plot;
-    fill(r,0,rgb(0x192330));
+    fill(r,0,rgb(0x1e1e1e));
     NSBezierPath *grid=[NSBezierPath bezierPath];
     CGFloat dash[]={3,3};[grid setLineDash:dash count:2 phase:0];grid.lineWidth=.7;
     int rows=_c.divisions;
@@ -611,7 +611,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         NSString *t=elapsedTime(kmTickSeconds(times,j,intervals));
         graphLabel(t,center-width/2,NSMaxY(r)+12,width,kmFit(t,width,11,9),NSFontWeightRegular,pale(),NSTextAlignmentCenter);
     }
-    [rgb(0x415063) setStroke];[grid stroke];kmOutline(r,0,rgb(0x435264),1);
+    [rgb(0x454545) setStroke];[grid stroke];kmOutline(r,0,rgb(0x505050),1);
     int left=(_c.count+1)/2;
     for(int k=0;k<_c.count;k++) {
         int col=_c.column[k];KMAxis a=_c.axis[col];NSColor *color=kmColor(col);
@@ -630,19 +630,19 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)drawOverview {
     NSRect s=self.strip,v=self.viewport;
-    fill(s,5,rgb(0x1c2836));
+    fill(s,5,rgb(0x282828));
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];
         [[kmColor(col) colorWithAlphaComponent:.75] setStroke];[_overview[col] stroke];
     }
-    NSColor *shade=[rgb(0x070e16) colorWithAlphaComponent:.72];
+    NSColor *shade=[rgb(0x090909) colorWithAlphaComponent:.72];
     if(_g.span<kmFull(&_g)){
         fill(NSMakeRect(s.origin.x,s.origin.y,MAX(0,NSMinX(v)-NSMinX(s)),s.size.height),0,shade);
         fill(NSMakeRect(NSMaxX(v),s.origin.y,MAX(0,NSMaxX(s)-NSMaxX(v)),s.size.height),0,shade);
     }
     CGFloat x=NSMinX(s)+s.size.width*(_g.count==1?.5:(_g.rows[_g.selected].ms-_g.rows[0].ms)/kmFull(&_g));
     graphLine(NSMakePoint(x,NSMinY(s)),NSMakePoint(x,NSMaxY(s)),rgb(0xf1f6fe),1);
-    kmOutline(s,4,rgb(0x49586b),1);
+    kmOutline(s,4,rgb(0x595959),1);
     if(_g.span<kmFull(&_g)){
         fill(v,2,[rgb(0x96c8ff) colorWithAlphaComponent:.08]);
         kmOutline(v,MIN(3,v.size.width*.5),rgb(0xa2d2ff),1.5);
@@ -657,7 +657,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     graphLine(NSMakePoint(x,_c.y),NSMakePoint(x,_c.y+_c.h),[rgb(0xf6faff) colorWithAlphaComponent:.75],1.1);
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];NSPoint p=[self point:_g.selected column:col];
-        fill(NSMakeRect(p.x-5,p.y-5,10,10),5,rgb(0x111922));
+        fill(NSMakeRect(p.x-5,p.y-5,10,10),5,rgb(0x121212));
         fill(NSMakeRect(p.x-3.5,p.y-3.5,7,7),3.5,kmColor(col));
     }
     if(!_hover || _drag==KMDragPlot)return;
@@ -670,12 +670,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSRect box=NSMakeRect(left,top,width,height);
     BOOL contrast=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     BOOL solid=contrast || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-    fill(box,14,[rgb(0x080e16) colorWithAlphaComponent:solid?1:.94]);
-    kmOutline(box,14,contrast?pale():rgb(0x475363),1);
+    fill(box,14,[rgb(0x101010) colorWithAlphaComponent:solid?1:.94]);
+    kmOutline(box,14,contrast?pale():rgb(0x585858),1);
     KMRow row=_g.rows[_g.selected];
     NSString *time=[NSString stringWithFormat:@"Elapsed   %@",kmDurationText(kmSeconds(row.ms))];
     graphLabel(time,left+11,top+8,width-22,kmFit(time,width-22,12,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
-    graphLine(NSMakePoint(left+10,top+28),NSMakePoint(left+width-10,top+28),rgb(0x303c4c),1);
+    graphLine(NSMakePoint(left+10,top+28),NSMakePoint(left+width-10,top+28),rgb(0x383838),1);
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];CGFloat y=top+33+21*k;
         NSColor *color=kmColor(col);
@@ -691,8 +691,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)drawRect:(NSRect)dirty {
     [self prepareChart];
     CGFloat w=NSWidth(self.bounds),h=NSHeight(self.bounds);
-    fill(self.bounds,0,rgb(0x111924));
-    fill(NSMakeRect(14,161,w-28,h-189),12,rgb(0x151f2c));
+    fill(self.bounds,0,rgb(0x131313));
+    fill(NSMakeRect(14,161,w-28,h-189),12,rgb(0x1b1b1b));
     KMRow row=_g.rows[_g.selected];
     NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",kmDurationText(kmSeconds(row.ms)),_g.selected+1,_g.count];
     BOOL zoomed=_g.span<kmFull(&_g);
@@ -706,21 +706,21 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         limit-=106;
     }
     CGFloat left=18,space=limit-left-3;
-    NSColor *widthColor=zoomed?rgb(0x76efd1):rgb(0xe1eaf6);
+    NSColor *widthColor=zoomed?rgb(0x76efd1):rgb(0xeaeaea);
     if(space>=520) {
         // Fixed columns keep the values stationary as the cursor moves.
         CGFloat cell=MIN(122,floor((space-224)/3)),x=left+space-cell*3;
         graphLabel(readout,left,127,x-left-10,kmFit(readout,x-left-10,13,10),
-                   NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+                   NSFontWeightMedium,rgb(0xeaeaea),NSTextAlignmentLeft);
         for(int i=0;i<3;i++,x+=cell) {
             graphLabel(labels[i],x,118,cell-5,11,NSFontWeightMedium,pale(),NSTextAlignmentRight);
             graphLabel(values[i],x,133,cell-5,kmFit(values[i],cell-5,13,9),
-                       NSFontWeightSemibold,i==2?widthColor:rgb(0xe1eaf6),NSTextAlignmentRight);
+                       NSFontWeightSemibold,i==2?widthColor:rgb(0xeaeaea),NSTextAlignmentRight);
         }
     } else {
         // A second line clears the zoom buttons and off-scale count on small windows.
         NSString *range=[NSString stringWithFormat:@"Start %@   ·   End %@   ·   Width %@",values[0],values[1],values[2]];
-        graphLabel(readout,left,118,space,kmFit(readout,space,12,9),NSFontWeightMedium,rgb(0xe1eaf6),NSTextAlignmentLeft);
+        graphLabel(readout,left,118,space,kmFit(readout,space,12,9),NSFontWeightMedium,rgb(0xeaeaea),NSTextAlignmentLeft);
         graphLabel(range,left,135,space,kmFit(range,space,12,9),NSFontWeightMedium,widthColor,NSTextAlignmentLeft);
     }
     [self drawAxes];
