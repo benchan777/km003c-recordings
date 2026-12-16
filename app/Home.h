@@ -89,10 +89,23 @@ static NSColor *kmPageColor(void){return kmAdaptive(0xf1f6f6,0x101c23);}
 }
 @end
 
-static void kmPrimaryStyle(NSButton *button) {
-    button.bezelColor=kmAdaptive(0x95e9d6,0x8ff5db);
-    button.contentTintColor=rgb(0x082824);
-    button.font=[NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+// Keep the primary action legible over the teal card, even in inactive windows.
+@interface KMPrimaryButton:NSButton @end
+@implementation KMPrimaryButton
+- (void)drawRect:(NSRect)dirty {
+    NSRect pill=NSInsetRect(self.bounds,1,2);
+    NSColor *tint=self.highlighted?rgb(0x60ceb8):rgb(0x8ff5db);
+    fill(pill,NSHeight(pill)/2,self.enabled?tint:[tint colorWithAlphaComponent:.45]);
+    [super drawRect:dirty];
+}
+@end
+static NSButton *kmPrimaryButton(NSString *title,id target,SEL action) {
+    KMPrimaryButton *b=[KMPrimaryButton buttonWithTitle:title target:target action:action];
+    b.bordered=NO;
+    b.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    b.contentTintColor=rgb(0x082824);
+    b.font=[NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+    return b;
 }
 static void kmIdentity(NSView *card,BOOL compact,BOOL connected,NSString *detail) {
     CGFloat x=compact?26:40,y=compact?14:35;

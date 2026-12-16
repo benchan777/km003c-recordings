@@ -1037,13 +1037,12 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     NSTextField *total=text(self.storage?@"16 bytes per reading":count,13,NSFontWeightMedium,muted());
     total.alignment=NSTextAlignmentRight;
     if(!self.devices && !self.storage){
-        self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
+        self.graphButton=kmPrimaryButton(@" View Graph",self,@selector(viewRecording:));
         self.graphButton.image=symbol(@"chart.xyaxis.line",14);
         self.graphButton.imagePosition=NSImageLeft;
         self.graphButton.toolTip=@"Preview the CSV with Wh and Ah corrections (⌘G)";
         self.graphButton.keyEquivalent=@"g";
         self.graphButton.keyEquivalentModifierMask=NSEventModifierFlagCommand;
-        kmPrimaryStyle(self.graphButton);
         self.rawGraphButton=button(@" Raw Graph",self,@selector(viewRecording:));
         self.rawGraphButton.image=symbol(@"waveform",14);
         self.rawGraphButton.imagePosition=NSImageLeft;
@@ -1279,10 +1278,15 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         @"Connect the meter’s HID/PC port to your Mac with a USB-C data cable.";
     NSTextField *hint=paragraph(instruction,ink());
     hint.font=[NSFont systemFontOfSize:16];
-    place(hero,hint,38,-24,-238,48);
-    self.primary=button(self.primaryTitle,self,@selector(onButton:));
+    hint.maximumNumberOfLines=2;
+    hint.translatesAutoresizingMaskIntoConstraints=NO;
+    [hero addSubview:hint];
+    [NSLayoutConstraint activateConstraints:@[
+        [hint.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:38],
+        [hint.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-238],
+        [hint.centerYAnchor constraintEqualToAnchor:hero.bottomAnchor constant:-50]]];
+    self.primary=kmPrimaryButton(self.primaryTitle,self,@selector(onButton:));
     self.primary.keyEquivalent=@"\r";
-    kmPrimaryStyle(self.primary);
     place(hero,self.primary,-32,-30,186,40);
     KMHomePanel *open=[KMHomePanel new];
     place(stack,open,0,-1,0,106);
