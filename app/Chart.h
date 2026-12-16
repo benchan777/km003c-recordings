@@ -22,14 +22,35 @@ typedef struct {
 static double kmY(KMAxis a,double value) {
     return kmClamp((a.high-value)/(a.high-a.low),0,1);
 }
-static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,int full,unsigned shown) {
-    KMScale focus=kmScale(g,col,first,last);
+enum { KMAuto, KMFull, KMPrecision, KMZero, KMManual, KMNavigator };
+static int kmAllValues(int mode) {
+    return mode==KMFull || mode==KMZero || mode==KMNavigator;
+}
+static double kmMinimumSpan(int col,double mean,int mode) {
+    int nav=mode==KMNavigator;
+    if(!nav && mode!=KMAuto && mode!=KMManual)return 0;
+    if(col==0)return nav?.5:.05;
+    if(col==1)return fmax(nav?.2:.05,fabs(mean)*(nav?.2:.05));
+    if(col==2)return fmax(nav?2:.5,fabs(mean)*(nav?.2:.05));
+    return 0;
+}
+// Inputs have already passed finite-number validation in kmRead / kmRawRow.
+static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,int mode,unsigned shown) {
+    int all=kmAllValues(mode);
+    KMScale focus=all?(KMScale){INFINITY,-INFINITY,0,0}:kmScale(g,col,first,last);
+    double sum=0;
+    if(all || col<3)for(int i=first;i<=last;i++){
+        double v=g->rows[i].value[col];
+        sum+=v;
+        if(all){focus.low=fmin(focus.low,v);focus.high=fmax(focus.high,v);}
+    }
     double lo=focus.low,hi=focus.high;
-    if(full && (focus.above || focus.below)) {
-        for(int i=first;i<=last;i++) {
-            lo=fmin(lo,g->rows[i].value[col]);
-            hi=fmax(hi,g->rows[i].value[col]);
-        }
+    if(mode==KMZero){lo=fmin(0,lo);hi=fmax(0,hi);}
+    double minimum=kmMinimumSpan(col,sum/(last-first+1),mode);
+    if(hi-lo<minimum){
+        double base=lo+((hi-lo)-minimum)*.5;
+        lo=lo>=0?fmax(0,base):base;
+        hi=lo+minimum;
     }
     int nonnegative=lo>=0;
     double range=hi-lo;
@@ -95,7 +116,7 @@ static KMChart kmChart(const KMGraph *g,unsigned shown,int full,double width,dou
     for(int k=0;k<6;k++)if(shown&(1u<<kmOrder[k]))c.column[c.count++]=kmOrder[k];
     kmLayoutAxes(&c,width,NULL);
     c.y=199;c.h=fmax(60,height-c.y-118);
-    c.divisions=(int)kmClamp(floor(c.h/37),5,14);
+    c.divisions=(int)kmClamp(floor(c.h/55),4,9);
     c.first=kmAt(g,0);c.last=kmAt(g,1);
     int outliers=0;
     for(int k=0;k<c.count;k++) {
@@ -158,12 +179,25 @@ static inline void kmApplyLimits(KMChart *c,const KMGraph *g,const KMLimits *lim
     }
 }
 
+// Use recording neighbors across zoom edges, never across a real break.
+// Clip and inspect the original value. Cumulative Wh and Ah stay exact.
+static double kmDisplayValue(const KMGraph *g,int col,int i,int smooth) {
+    double sum=g->rows[i].value[col];
+    if(!smooth || col>=4)return sum;
+    int count=1;
+    for(int dir=-1;dir<=1;dir+=2)for(int j=1;j<=2;j++){
+        int k=i+j*dir;
+        if(k<0 || k>=g->count || kmGap(g,dir<0?k+1:k))break;
+        sum+=g->rows[k].value[col];count++;
+    }
+    return sum/count;
+}
 // Preserve both extrema in chronological order even for dense recordings.
 typedef struct { int index[4],count; } KMBucket;
 static KMBucket kmBucket(const KMGraph *g,int col,int i,int last,double pixels) {
     int end=i,lo=i,hi=i;
     double bin=floor(kmFraction(g,i)*pixels);
-    while(end<last && floor(kmFraction(g,end+1)*pixels)==bin) {
+    while(end<last && !kmGap(g,end+1) && floor(kmFraction(g,end+1)*pixels)==bin) {
         ++end;
         if(g->rows[end].value[col]<g->rows[lo].value[col])lo=end;
         if(g->rows[end].value[col]>g->rows[hi].value[col])hi=end;

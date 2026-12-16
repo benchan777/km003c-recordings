@@ -1,4 +1,6 @@
 // Run on an Apple Silicon Mac with a window server. No meter or private data.
+#define KM_GRAPH_TEST 1
+static int kmOverviewBuilds;
 #define main kmApplicationMain
 #import "Picker.m"
 #undef main
@@ -220,6 +222,26 @@ int main(void) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
         [NSWindow removeFrameUsingName:KMCatalogFrameName];
         picker.job=[KMJob new];
+        KMGraph large={0};
+        assert(kmBeginRaw(&large,10000,1000));
+        for(int i=0;i<large.count;i++)kmRawRow(&large,i,12000000+i%100,1500000,i,12*i);
+        KMGraphView *bench=[[KMGraphView alloc] initWithGraph:large title:@"Drag" owner:picker sourceData:nil];
+        [bench prepareChart];
+        int built=kmOverviewBuilds;
+        assert(built>0);
+        NSMenuItem *choice=[NSMenuItem new];
+        for(int i=0;i<=KMZero;i++){
+            choice.tag=i;[bench chooseScale:choice];[bench prepareChart];
+        }
+        [bench toggleSmooth:nil];
+        [bench zoomIn:nil];[bench prepareChart];
+        double start=CFAbsoluteTimeGetCurrent();
+        for(int i=0;i<120;i++)@autoreleasepool {
+            [bench testPan:i/120.];
+            [bench testPan:(i+.5)/120.];
+        }
+        assert(kmOverviewBuilds==built);
+        NSLog(@"Navigator benchmark: 10000 samples, 240 pans, zero rebuilds, %.1f ms",1000*(CFAbsoluteTimeGetCurrent()-start));
         [picker beginProgress:@"Demo.csv" graph:NO];
         [picker.job stage:@"Downloading over USB" done:4 total:8];
         [picker refreshProgress];

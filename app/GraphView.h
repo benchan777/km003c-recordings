@@ -47,7 +47,12 @@ static NSString *kmTick(double v,double step,CGFloat width) {
     int decimals=0;
     while(decimals<12 && (step<.999999 || fabs(round(step)-step)>1e-6)){decimals++;step*=10;}
     NSString *s=[NSString stringWithFormat:@"%.*f",decimals,v];
-    if(s.length>(NSUInteger)(width/5.6))s=[NSString stringWithFormat:@"%.5g",v];
+    if(decimals){
+        while([s hasSuffix:@"0"])s=[s substringToIndex:s.length-1];
+        if([s hasSuffix:@"."])s=[s substringToIndex:s.length-1];
+    }
+    if(s.length>(NSUInteger)(width/5.6) || (decimals==12 && step<1))
+        s=[NSString stringWithFormat:@"%.*g",(int)kmClamp(ceil(log10(fabs(v)/step+1))+decimals+2,6,16),v];
     return s;
 }
 
@@ -104,15 +109,17 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSButton *_jump;
     NSSegmentedControl *_timeZoom;
     NSPopUpButton *_axisButton;
-    NSMenuItem *_rangeItem;
+    NSMenuItem *_scaleItems[5], *_smoothItem;
+    KMAxis _navAxes[6];
+    int _scaleMode,_otherScale;
+    BOOL _smooth;
     KMLimits _limits[6],_autoLimits[6],_otherLimits[6];
-    BOOL _otherFullRange;
     NSTextField *_minimum[6],*_maximum[6],*_axisError;
     BOOL _clearHidden;
     NSTrackingArea *_tracking;
     NSBezierPath *_trace[6],*_markers[6],*_overview[6];
     NSSize _cacheSize;
-    BOOL _fullRange,_dirty,_hover;
+    BOOL _dirty,_hover;
     KMDrag _drag;
     CGFloat _dragX;
     double _panStart,_left,_right;
@@ -180,8 +187,15 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         [_axisButton addItemWithTitle:@"Y-axis"];
         NSMenuItem *edit=[_axisButton.menu addItemWithTitle:@"Edit Limits…" action:@selector(editLimits:) keyEquivalent:@""];
         edit.target=self;
-        _rangeItem=[_axisButton.menu addItemWithTitle:@"Full Range" action:@selector(toggleRange:) keyEquivalent:@""];
-        _rangeItem.target=self;
+        NSArray *titles=@[@"Auto",@"Full Range",@"Precision",@"Zero-based",@"Restore Limits"];
+        for(int i=0;i<5;i++){
+            NSMenuItem *item=[_axisButton.menu addItemWithTitle:titles[i] action:@selector(chooseScale:) keyEquivalent:@""];
+            item.tag=i;item.target=self;_scaleItems[i]=item;
+        }
+        [_axisButton.menu addItem:NSMenuItem.separatorItem];
+        _smoothItem=[_axisButton.menu addItemWithTitle:@"Smooth Lines" action:@selector(toggleSmooth:) keyEquivalent:@""];
+        _smoothItem.target=self;
+        _smoothItem.toolTip=@"Five-sample average for V, A, W and Ω. Readouts, totals and exports stay exact.";
         _axisButton.toolTip=@"Adjust vertical limits or change the scale";
         NSView *controls=[[NSView alloc] initWithFrame:NSMakeRect(0,0,266,40)];
         NSView *surface=controls;
@@ -205,9 +219,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         [_timeZoom setToolTip:@"Zoom in on the timeline (+)" forSegment:1];
         [_timeZoom setToolTip:@"Show the entire timeline (0)" forSegment:2];
         place(controls,_timeZoom,-9,6,146,28);
-        _otherFullRange=!_rawMeter && _g.resetCount;
-        if(_rawMeter && _g.resetCount)[self toggleRange:nil];
-        else [self refresh:YES];
+        _otherScale=(!_rawMeter && _g.resetCount)?KMFull:KMAuto;
+        if(_rawMeter && _g.resetCount)_scaleMode=KMFull;
+        [self refresh:YES];
     }
     return self;
 }
@@ -217,8 +231,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     graph.start=_g.start;graph.span=_g.span;graph.selected=_g.selected;
     kmFree(&_g);_g=graph;_sourceData=data;_rawMeter=graph.rawMeter;
     _mode.selectedSegment=_rawMeter?1:0;
-    BOOL previous=_fullRange;
-    _fullRange=_otherFullRange;_otherFullRange=previous;
+    int previous=_scaleMode;
+    _scaleMode=_otherScale;_otherScale=previous;
+    memset(_navAxes,0,sizeof(_navAxes));
     for(int i=0;i<6;i++){
         KMLimits scale=_limits[i];
         _limits[i]=_otherLimits[i];_otherLimits[i]=scale;
@@ -271,8 +286,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         case 2:[self resetZoom:control];break;
     }
 }
-- (void)toggleRange:(id)sender {
-    _fullRange=!_fullRange;
+- (void)chooseScale:(NSMenuItem *)sender {
+    _scaleMode=(int)sender.tag;
+    [self refresh:YES];[self.window makeFirstResponder:self];
+}
+- (void)toggleSmooth:(id)sender {
+    _smooth=!_smooth;
+    _smoothItem.state=_smooth?NSControlStateValueOn:NSControlStateValueOff;
     [self refresh:YES];[self.window makeFirstResponder:self];
 }
 - (void)jumpReset:(id)sender {
@@ -282,8 +302,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _shown|=(1u<<4)|(1u<<5);
     kmMove(&_g,_g.rows[i].ms-_g.span*.5);
     _g.selected=i;
-    if(!_fullRange)[self toggleRange:sender];
-    else [self refresh:YES];
+    _scaleMode=KMFull;
+    [self refresh:YES];
     [self.window makeFirstResponder:self];
 }
 - (void)endLimits:(id)sender {
@@ -305,7 +325,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_clearHidden)memcpy(values,_limits,sizeof(values));
     for(int i=0;i<6;i++)if(_minimum[i] && ![self readLimits:i into:&values[i]])return;
     memcpy(_limits,values,sizeof(values));
-    _fullRange=NO;
+    _scaleMode=KMAuto;
+    for(int i=0;i<6;i++)if(kmLimitsValid(values[i]))_scaleMode=KMManual;
     [self endLimits:sender];
     [self refresh:YES];
 }
@@ -331,7 +352,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)editLimits:(id)sender {
     if(self.window.attachedSheet || _editor.shown)return;
     [self prepareChart];
-    KMChart automatic=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
+    KMChart automatic=kmChart(&_g,_shown,_scaleMode,_cacheSize.width,_cacheSize.height);
     _clearHidden=NO;
     for(int i=0;i<6;i++){_minimum[i]=nil;_maximum[i]=nil;}
     CGFloat height=173+40*automatic.count;
@@ -510,7 +531,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (NSPoint)point:(int)i column:(int)col {
     KMAxis a=_c.axis[col];double value=_g.rows[i].value[col];
     double y=kmY(a,value);
-    if(!_fullRange && kmOutside(a,value))y=value<a.focus.low?1:0;
+    if(!kmAllValues(_scaleMode) && kmOutside(a,value))y=value<a.focus.low?1:0;
     return NSMakePoint(_c.x+kmFraction(&_g,i)*_c.w,_c.y+y*_c.h);
 }
 - (void)buildTrace:(int)col {
@@ -523,8 +544,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         KMBucket b=kmBucket(&_g,col,start,_c.last,_c.w*2);
         for(int j=0;j<b.count;j++){
             int i=b.index[j];NSPoint p=[self point:i column:col];
-            int side=_fullRange?0:kmOutside(_c.axis[col],_g.rows[i].value[col]);
-            if(i==_c.first || (side && side==priorSide && kmLimitsValid(_limits[col]))) [line moveToPoint:p];
+            int side=kmAllValues(_scaleMode)?0:kmOutside(_c.axis[col],_g.rows[i].value[col]);
+            if(_smooth && !side && col<4)
+                p.y=_c.y+kmY(_c.axis[col],kmDisplayValue(&_g,col,i,1))*_c.h;
+            if(i==_c.first || kmGap(&_g,i) || (side && side==priorSide && _scaleMode==KMManual && kmLimitsValid(_limits[col]))) [line moveToPoint:p];
             else [line lineToPoint:p];
             priorSide=side;
             if(!side || (lastSide==side && p.x-lastX<8))continue;
@@ -537,9 +560,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     _trace[col]=line;_markers[col]=markers;
     if(_overview[col])return;
+#ifdef KM_GRAPH_TEST
+    kmOverviewBuilds++;
+#endif
     // The navigator keeps its full-recording scale and paths while zooming.
     KMGraph all=_g;kmReset(&all);
-    KMAxis a=kmAxis(&all,col,0,all.count-1,8,1,KM_ALL);
+    if(!_navAxes[col].step)_navAxes[col]=kmAxis(&all,col,0,all.count-1,8,KMNavigator,KM_ALL);
+    KMAxis a=_navAxes[col];
     NSRect s=NSInsetRect(self.strip,0,3);
     NSBezierPath *small=[NSBezierPath bezierPath];small.lineWidth=1;
     small.lineJoinStyle=NSLineJoinStyleRound;
@@ -549,12 +576,18 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
             int i=b.index[j];
             NSPoint p=NSMakePoint(s.origin.x+kmFraction(&all,i)*s.size.width,
                                   s.origin.y+kmY(a,all.rows[i].value[col])*s.size.height);
-            if(!i)[small moveToPoint:p];else [small lineToPoint:p];
+            if(!i || kmGap(&all,i))[small moveToPoint:p];else [small lineToPoint:p];
         }
         start=b.index[b.count-1]+1;
     }
     _overview[col]=small;
 }
+#ifdef KM_GRAPH_TEST
+- (void)testPan:(double)fraction {
+    kmMove(&_g,_g.rows[0].ms+fraction*(kmFull(&_g)-_g.span));
+    [self refresh:YES];[self prepareChart];
+}
+#endif
 - (void)prepareChart {
     if(!NSEqualSizes(_cacheSize,self.bounds.size)){
         _cacheSize=self.bounds.size;_dirty=YES;
@@ -562,13 +595,15 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     if(!_dirty)return;
     _dirty=NO;
-    _c=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
+    _c=kmChart(&_g,_shown,_scaleMode,_cacheSize.width,_cacheSize.height);
     BOOL fixed=NO;
     for(int k=0;k<_c.count;k++)if(kmLimitsValid(_limits[_c.column[k]]))fixed=YES;
-    if(!_fullRange && fixed)kmApplyLimits(&_c,&_g,_limits);
-    _axisButton.itemArray.firstObject.title=_fullRange?@"Y-axis: Full":(fixed?@"Y-axis •":@"Y-axis");
-    _rangeItem.title=_fullRange?(fixed?@"Restore Limits":@"Focus Scale"):@"Full Range";
-    _axisButton.accessibilityLabel=_fullRange?@"Y-axis, full range":(fixed?@"Y-axis, custom limits":@"Y-axis, automatic");
+    if(_scaleMode==KMManual && fixed)kmApplyLimits(&_c,&_g,_limits);
+    _scaleItems[KMManual].hidden=!fixed;
+    for(int i=0;i<5;i++)_scaleItems[i].state=i==_scaleMode?NSControlStateValueOn:NSControlStateValueOff;
+    NSArray *labels=@[@"Y-axis",@"Y-axis: Full",@"Precision",@"Zero-based",@"Y-axis •"];
+    _axisButton.itemArray.firstObject.title=labels[_scaleMode];
+    _axisButton.accessibilityLabel=[@"Y-axis, " stringByAppendingString:_scaleItems[_scaleMode].title];
     double measured[6]={0};
     NSDictionary *tickFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium]};
     NSDictionary *unitFont=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightBold]};
@@ -577,7 +612,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         KMAxis a=_c.axis[col];
         measured[col]=[kmUnits[col] sizeWithAttributes:unitFont].width;
         for(int j=0;j<=_c.divisions;j++){
-            NSString *label=kmAxisTick(a,j,_c.divisions,!_fullRange && kmLimitsValid(_limits[col]));
+            NSString *label=kmAxisTick(a,j,_c.divisions,_scaleMode==KMManual && kmLimitsValid(_limits[col]));
             measured[col]=MAX(measured[col],[label sizeWithAttributes:tickFont].width);
         }
     }
@@ -621,7 +656,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         NSTextAlignment align=before?NSTextAlignmentRight:NSTextAlignmentLeft;
         graphLabel(kmUnits[col],x,_c.y-26,width,12,NSFontWeightBold,color,align);
         for(int j=0;j<=rows;j++){
-            NSString *label=kmAxisTick(a,rows-j,rows,!_fullRange && kmLimitsValid(_limits[col]));
+            NSString *label=kmAxisTick(a,rows-j,rows,_scaleMode==KMManual && kmLimitsValid(_limits[col]));
             CGFloat y=_c.y+_c.h*j/rows;
             CGFloat size=kmFit(label,width,11,8);
             graphLabel(label,x,y-.64*size,width,size,NSFontWeightMedium,color,align);
@@ -679,7 +714,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];CGFloat y=top+33+21*k;
         NSColor *color=kmColor(col);
-        int side=_fullRange?0:kmOutside(_c.axis[col],row.value[col]);
+        int side=kmAllValues(_scaleMode)?0:kmOutside(_c.axis[col],row.value[col]);
         NSString *name=width<179?kmUnits[col]:kmNames[col];
         NSString *val=[NSString stringWithFormat:@"%s %@%@",row.raw[col],kmUnits[col],side?(side>0?@" ↑":@" ↓"):@""];
         CGFloat label=width<179?23:65;
@@ -700,7 +735,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSString *values[]={kmDurationText(times.start),kmDurationText(times.end),kmDurationText(times.width)};
     NSString *labels[]={@"Start",@"End",@"Width"};
     CGFloat limit=w-290;
-    if(!_fullRange && _c.clipped) {
+    if(!kmAllValues(_scaleMode) && _c.clipped) {
         NSString *note=[NSString stringWithFormat:@"%d off scale",_c.clipped];
         graphLabel(note,limit-100,128,100,12,NSFontWeightMedium,amber(),NSTextAlignmentRight);
         limit-=106;
@@ -727,7 +762,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     for(int k=0;k<_c.count;k++){
         int col=_c.column[k];[kmColor(col) setStroke];[_trace[col] stroke];
     }
-    if(!_fullRange && _c.clipped)for(int k=0;k<_c.count;k++){[amber() setFill];[_markers[_c.column[k]] fill];}
+    if(!kmAllValues(_scaleMode) && _c.clipped)for(int k=0;k<_c.count;k++){[amber() setFill];[_markers[_c.column[k]] fill];}
     [self drawOverview];
     [self drawCursor];
     NSString *help=w>=855?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":

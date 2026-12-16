@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.2.0", @45, @"Adaptive graph scales",
+          @"Choose Auto, Precision, Full Range, Zero-based or custom limits. Smooth Lines averages instantaneous readings only. The overview preserves peaks and shows breaks in recording time."],
         @[@"2.1.3", @44, @"A more compact recordings window",
           @"Recordings opens directly for a single meter. The window trims unused space below the list and avoids focusing the connection button automatically. Graphs use a charcoal background with the same trace colors."],
         @[@"2.1.2", @43, @"Smaller Mac download",

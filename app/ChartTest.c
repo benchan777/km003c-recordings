@@ -110,8 +110,42 @@ static void testLimits(void) {
     assert(c.axis[0].low<=14.66 && c.axis[0].high>=14.669);
     assert(rows[0].value[0]==14.66 && rows[9].value[0]==14.669);
 }
+static void testViewer(void) {
+    KMRow rows[100]={0};
+    KMGraph g={.rows=rows,.count=100,.minSpan=1000};
+    for(int i=0;i<100;i++){
+        rows[i].ms=i*1000+(i>=50?5000:0);
+        rows[i].value[0]=12+(i%2?.01:-.01);
+        rows[i].value[1]=1.7;
+        rows[i].value[2]=20;
+        rows[i].value[4]=i*.1; rows[i].value[5]=i*.01;
+    }
+    g.gapLimit=kmGapLimit(&g);kmReset(&g);
+    assert(kmGap(&g,50) && !kmGap(&g,49));
+    assert(kmBucket(&g,2,48,52,.1).index[1]==49);
+    for(int col=0;col<3;col++){
+        KMAxis nav=kmAxis(&g,col,0,99,8,KMNavigator,KM_ALL);
+        KMAxis main=kmAxis(&g,col,0,99,8,KMAuto,KM_ALL);
+        double floors[]={.5,.34,4},smaller[]={.05,.085,1};
+        assert(nav.high-nav.low>=floors[col]-1e-10 && main.high-main.low>=smaller[col]-1e-10);
+        assert(kmAxis(&g,col,0,99,8,KMZero,KM_ALL).low==0);
+    }
+    assert(kmMinimumSpan(2,100,KMNavigator)==20 && kmMinimumSpan(2,5,KMNavigator)==2);
+    assert(kmMinimumSpan(1,.5,KMNavigator)==.2 && kmMinimumSpan(1,5,KMNavigator)==1);
+    rows[50].value[2]=80;
+    assert(kmAxis(&g,2,0,99,8,KMNavigator,KM_ALL).high>=80);
+    assert(kmDisplayValue(&g,2,49,1)==20 && kmDisplayValue(&g,2,50,1)==40);
+    assert(kmDisplayValue(&g,2,51,1)==35 && kmDisplayValue(&g,2,50,0)==80);
+    for(int col=4;col<6;col++)for(int i=0;i<100;i++)
+        assert(kmDisplayValue(&g,col,i,1)==rows[i].value[col]);
+    rows[0].value[2]=.1;
+    KMAxis low=kmAxis(&g,2,0,0,8,KMNavigator,KM_ALL);
+    assert(low.low==0 && low.high>=2);
+    KMAxis fine=kmAxis(&g,0,0,99,8,KMPrecision,KM_ALL);
+    assert(fine.high-fine.low<.05);
+}
 int main(int argc,char **argv) {
-    testLimits();
+    testLimits();testViewer();
     assert(argc==2||argc==3);testTails();testLarge();
     KMGraph g=readFile(argv[1]);
     for(unsigned m=1;m<=KM_ALL;m++) {
@@ -123,12 +157,12 @@ int main(int argc,char **argv) {
     kmSelectRange(&g,0,0);assert(g.span==g.minSpan);check(&g,KM_ALL,892,638,0);kmFree(&g);
     if(argc>2){
         g=readFile(argv[2]);KMChart c=kmChart(&g,KM_DEFAULT,0,892,638);
-        assert(c.count==4 && c.clipped==3 && c.axis[0].high-c.axis[0].low<.05);
+        assert(c.count==4 && c.clipped==3 && c.axis[0].high-c.axis[0].low>=.05);
         for(int k=0;k<c.count;k++){int j=c.column[k];printf("Column %d: %.8g to %.8g, step %.8g\n",j,c.axis[j].low,c.axis[j].high,c.axis[j].step);}
         check(&g,KM_ALL,710,580,1);check(&g,KM_ALL,892,638,0);
         kmSelectRange(&g,.9992,1);g.selected=kmAt(&g,1);
         assert(g.selected==4375 && g.rows[g.selected].value[0]==.003);
-        assert(!kmChart(&g,KM_ALL,892,638,0).clipped);kmFree(&g);
+        assert(!kmChart(&g,KM_ALL,0,892,638).clipped);kmFree(&g);
     }
     puts("All 63 trace combinations, scales, dense peaks and timeline selection passed.");
 }

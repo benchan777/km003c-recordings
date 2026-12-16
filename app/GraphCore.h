@@ -21,7 +21,7 @@ typedef struct {
     int count,selected;
     int rawMeter,resetCount,*resets;
     unsigned char *uncertain;
-    double start,span,minSpan;
+    double start,span,minSpan,gapLimit;
 } KMGraph;
 
 static void kmFree(KMGraph *g) {
@@ -92,6 +92,25 @@ static char *kmStrip(char *v) {
     if(len>=2 && v[0]=='"' && v[len-1]=='"') {v[len-1]=0;v++;}
     return v;
 }
+static int kmCompareInterval(const void *a,const void *b) {
+    int64_t x=*(const int64_t *)a,y=*(const int64_t *)b;
+    return (x>y)-(x<y);
+}
+// A lower median ignores occasional USB pauses and short timing jitter.
+static double kmGapLimit(const KMGraph *g) {
+    if(g->count<3)return 0;
+    int n=g->count-1;
+    int64_t *dt=malloc(n*sizeof(*dt));
+    if(!dt)return 0;
+    for(int i=0;i<n;i++)dt[i]=g->rows[i+1].ms-g->rows[i].ms;
+    qsort(dt,n,sizeof(*dt),kmCompareInterval);
+    double limit=dt[(n-1)/2]*1.5;
+    free(dt);
+    return limit;
+}
+static int kmGap(const KMGraph *g,int i) {
+    return i>0 && g->gapLimit>0 && g->rows[i].ms-g->rows[i-1].ms>g->gapLimit;
+}
 static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
     *badLine=0;
     if(!length || length>KM_MAX_BYTES || memchr(bytes,0,length))return 0;
@@ -151,6 +170,7 @@ static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
     }
     if(!g->count)goto invalid;
     if(g->count==1)g->minSpan=1;
+    g->gapLimit=kmGapLimit(g);
     kmReset(g);*badLine=0;return 1;
 invalid:
     kmFree(g);return 0;

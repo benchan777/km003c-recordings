@@ -13,6 +13,9 @@ if (( ${sdk%%.*} < 26 )); then
 fi
 cd "$(dirname "$0")"
 src=$PWD
+chartTest=$(mktemp -d)
+clang -arch arm64 -O2 ChartTest.c -o "$chartTest/test"
+"$chartTest/test" ../android/app/src/test/resources/mac.csv
 cd ../km003c-rust
 export MACOSX_DEPLOYMENT_TARGET=12.0
 export CARGO_TARGET_DIR="$PWD/target"
@@ -38,5 +41,5 @@ for exe in "$bin/offline-log" "$bin/KM003COffline"; do
 done
 for exe in "$bin/offline-log" "$app"; do codesign --force --sign - "$exe"; done
 codesign --verify --deep --strict "$app"
-ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v2.1.3.zip"
+ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$dest/KM003C-Offline-Recordings-Mac-v2.2.0.zip"
 echo "$dest"
