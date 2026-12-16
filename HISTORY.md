@@ -568,3 +568,12 @@ The recordings list and graph viewer remember separate sizes. Back restores the 
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.0.3.zip`
 - SHA-256 `60079ecf75de8164c530eab1fc15156107b261d1fb976872382b020401e7cb39`
+
+## Mac 2.1.0 · New connection and recordings screens
+
+The start screen adds a meter illustration and a shortcut for opening saved CSVs. The connected view shows the serial number, recording count and sample size. Recordings are listed by descending number.
+
+- Build 41 · `mac-v2.1.0`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.1.0.zip`
+- SHA-256 `e3c7184b84d5d393fd8f68b265edc9dbd5dea3ffd75d2edee0ad722d4b9c6cee`
