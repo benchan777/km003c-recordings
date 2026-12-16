@@ -12,6 +12,24 @@ POWER-Z’s [KM003C desktop software](https://www.power-z.com/blogs/technical-su
 
 These native apps read sessions stored **on the meter**. You can use your phone to review a laptop charging test or a power bank discharge, even if the phone played no part in the test.
 
+## Screenshots
+
+Mac is on the left and Android on the right. Both apps show the same simulated charging session. Select any screenshot to enlarge it.
+
+### Saved recordings
+
+<p align="center">
+  <a href="docs/screenshots/mac-recordings.png"><img src="docs/screenshots/mac-recordings.png" width="71%" alt="Mac recordings table with A07.d selected, showing reading counts, intervals and durations"></a>
+  <a href="docs/screenshots/android-recordings.png"><img src="docs/screenshots/android-recordings.png" width="25%" alt="Android recordings list with seven saved sessions and their storage usage"></a>
+</p>
+
+### Graph viewer
+
+<p align="center">
+  <a href="docs/screenshots/mac-graph.png"><img src="docs/screenshots/mac-graph.png" width="73%" alt="Mac graph of A07.d showing charging power falling as accumulated energy rises"></a>
+  <a href="docs/screenshots/android-graph.png"><img src="docs/screenshots/android-graph.png" width="22%" alt="Android graph of A07.d with power and energy readings at the selected sample"></a>
+</p>
+
 ## What you can do with a saved recording
 
 | When you want to… | Try this |
