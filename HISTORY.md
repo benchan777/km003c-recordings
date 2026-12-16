@@ -604,3 +604,12 @@ Compressed bytecode and native libraries, English resource filtering and a size-
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.2.2.apk`
 - SHA-256 `afdd0ff4d16b289f68af97a0d419a46f49827e1d945633d96f3973c2cdc214a8`
+
+## Mac 2.1.2 · Smaller Apple Silicon app
+
+Size optimization, link-time optimization and a smaller icon catalog reduce the app bundle from 4,454,661 to 2,925,221 bytes.
+
+- Build 43 · `mac-v2.1.2`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.1.2.zip`
+- SHA-256 `cc717a8b5f9050fcec59079e892792a04e0672ab2b862859b39347db58cfc0b6`
