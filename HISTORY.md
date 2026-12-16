@@ -559,3 +559,12 @@ Switch graph modes using the same meter download. Both views share the current s
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.2.0.apk`
 - SHA-256 `5345bdccf4d3da6bbbc49a261ca8ff4f7e0f3e633ba1c101c26b58b057f82913`
+
+## Mac 2.0.3 · Separate window sizes
+
+The recordings list and graph viewer remember separate sizes. Back restores the previous browsing window. Smaller symbols leave more space inside the compact toolbar.
+
+- Build 40 · `mac-v2.0.3`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.0.3.zip`
+- SHA-256 `60079ecf75de8164c530eab1fc15156107b261d1fb976872382b020401e7cb39`
