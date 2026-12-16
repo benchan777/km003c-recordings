@@ -123,6 +123,7 @@ static NSView *sheetSurface(NSWindow *sheet) {
     return surface;
 }
 
+#import "Home.h"
 #import "GraphView.h"
 #import "Worker.h"
 #import "Progress.h"
@@ -179,7 +180,7 @@ static void kmStorageTotals(NSView *hero,NSDictionary *summary) {
 
 @interface PZPicker : NSObject <NSApplicationDelegate,NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate,NSToolbarDelegate>
 @property(nonatomic,strong) NSDictionary *device,*data,*info,*storageTotals;
-@property(nonatomic,strong) NSArray *meters,*entries,*records;
+@property(nonatomic,strong) NSArray *meters,*entries,*records,*slots;
 @property(nonatomic,strong) NSString *status,*savedCSV;
 @property(nonatomic) NSInteger initial;
 @property(nonatomic,strong) KMUSBMonitor *usbMonitor;
@@ -391,7 +392,20 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
 }
 - (void)acceptCatalog:(NSDictionary *)reply {
     self.entries=reply[@"entries"];
-    self.records=reply[@"records"];
+    // Display higher recording numbers first, but always send the actual
+    // meter slot to the USB helper, including after a catalog refresh.
+    NSArray *records=reply[@"records"];
+    NSMutableArray<NSNumber *> *slots=[NSMutableArray array];
+    for(NSUInteger i=0;i<records.count;i++)[slots addObject:@(i)];
+    [slots sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b){
+        NSString *left=records[a.unsignedIntegerValue][@"name"];
+        NSString *right=records[b.unsignedIntegerValue][@"name"];
+        return [right compare:left options:NSNumericSearch];
+    }];
+    self.slots=slots;
+    NSMutableArray *ordered=[NSMutableArray array];
+    for(NSNumber *slot in slots)[ordered addObject:records[slot.unsignedIntegerValue]];
+    self.records=ordered;
     self.storageTotals=reply[@"summary"];
 }
 - (void)run:(NSDictionary *)request destination:(NSURL *)file {
@@ -441,7 +455,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
                         // A changed catalog must be refreshed before returning to it.
                         if(reply[@"entries"]) {
                             [self acceptCatalog:reply];
-                            self.initial=[reply[@"index"] integerValue];
+                            self.initial=[self.slots indexOfObject:reply[@"index"]];
                         }
                         if(reply[@"entries"] || self.status.length) {
                             self.status=nil;self.savedCSV=nil;[self render];
@@ -464,7 +478,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
                             file.lastPathComponent];
                         if(reply[@"entries"]) {
                             [self acceptCatalog:reply];
-                            self.initial=[reply[@"index"] integerValue];
+                            self.initial=[self.slots indexOfObject:reply[@"index"]];
                         }
                     } else if(reply[@"devices"]) {
                         BOOL changed=![self.meters isEqual:reply[@"devices"]];
@@ -534,12 +548,13 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     self.loadTicket++;
     self.initial=self.selection;
     BOOL csv=!raw;
-    NSDictionary *item=self.entries[self.initial];
+    NSNumber *slot=self.slots[self.initial];
+    NSDictionary *item=self.entries[slot.unsignedIntegerValue];
     if((csv || graph) && [item[@"interval_ms"] integerValue]<=0) {
         self.status=@"The meter did not save a valid interval. Try Raw JSON.";
         [self render];return;
     }
-    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":@(self.initial),@"device":self.device,@"csv":@(csv),@"rawGraph":@(graph && raw)};
+    NSDictionary *request=@{@"kind":graph?@"graph":@"export",@"item":item,@"index":slot,@"device":self.device,@"csv":@(csv),@"rawGraph":@(graph && raw)};
     if(graph) {
         [self run:request destination:nil];
         return;
@@ -611,7 +626,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
                 self.devices=YES;
                 self.storage=NO;
                 self.device=nil;
-                self.entries=nil;
+                self.entries=nil;self.slots=nil;
                 self.records=nil;
                 self.storageTotals=nil;
                 if(![self openSingleMeter])[self render];
@@ -660,7 +675,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     if([action isEqual:@"Quit"]){ [NSApp terminate:nil];return; }
     if(self.job || self.window.attachedSheet)return;
     self.loadTicket++;
-    if([action isEqual:@"Refresh"]) { [self scan];return; }
+    if([action isEqual:@"Check Connection"] || [action isEqual:@"Refresh"]) { [self scan];return; }
     if([action isEqual:@"List Recordings"]) {
         if(self.selection<0)return;
         self.initial=self.selection;
@@ -971,6 +986,12 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         note:@"Sample duration is the time between the first and last readings. The meter may include part of the next interval."];
 }
 
+- (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
+    if(!self.graphButton)return nil;
+    KMRecordingRow *view=[table makeViewWithIdentifier:@"RecordingRow" owner:self];
+    if(!view){view=[KMRecordingRow new];view.identifier=@"RecordingRow";}
+    return view;
+}
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table {return self.rows.count;}
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     NSString *key=column.identifier;
@@ -980,13 +1001,13 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         cell=[[NSTableCellView alloc] initWithFrame:NSZeroRect];
         cell.identifier=key;
         if(name) {
-            NSImageView *icon=glyph(self.devices?@"cable.connector":@"waveform",15,accent());
-            place(cell,icon,6,11,20,20);
+            NSImageView *icon=glyph(self.devices?@"cable.connector":@"waveform",15,self.graphButton?kmMint():accent());
+            place(cell,icon,6,self.graphButton?9:11,20,20);
             cell.imageView=icon;
         }
         NSTextField *label=text(@"",13,name?NSFontWeightSemibold:NSFontWeightRegular,NSColor.labelColor);
         if(!name) label.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
-        place(cell,label,name?36:5,13,-5,19);
+        place(cell,label,name?36:5,self.graphButton?10:13,-5,19);
         cell.textField=label;
     }
     NSString *value=self.devices?self.rows[row]:self.data[@"records"][row][key];
@@ -1011,26 +1032,29 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
 - (void)addList:(NSView *)root top:(CGFloat)y {
     NSString *what=self.devices?@"meter":@"recording";
     NSString *count=[NSString stringWithFormat:@"%lu %@%@",(unsigned long)self.rows.count,what,self.rows.count==1?@"":@"s"];
-    place(root,text(self.devices?@"Choose a meter":(self.storage?@"Saved recordings":@"Saved on this meter"),
-                    16,NSFontWeightSemibold,ink()),26,y,-180,23);
+    place(root,text(self.devices?@"Choose a meter":(self.storage?@"Saved recordings":@"Saved on meter"),
+                    self.devices||self.storage?16:20,NSFontWeightSemibold,ink()),26,y,-315,26);
     NSTextField *total=text(self.storage?@"16 bytes per reading":count,13,NSFontWeightMedium,muted());
     total.alignment=NSTextAlignmentRight;
     if(!self.devices && !self.storage){
-        self.graphButton=button(@" View Graph",self,@selector(viewRecording:));
+        self.graphButton=kmPrimaryButton(@" View Graph",self,@selector(viewRecording:));
         self.graphButton.image=symbol(@"chart.xyaxis.line",14);
         self.graphButton.imagePosition=NSImageLeft;
+        self.graphButton.imageHugsTitle=YES;
         self.graphButton.toolTip=@"Preview the CSV with Wh and Ah corrections (⌘G)";
         self.graphButton.keyEquivalent=@"g";
         self.graphButton.keyEquivalentModifierMask=NSEventModifierFlagCommand;
-        self.rawGraphButton=button(@"Raw Graph",self,@selector(viewRecording:));
+        self.rawGraphButton=button(@" Raw Graph",self,@selector(viewRecording:));
+        self.rawGraphButton.image=symbol(@"waveform",14);
+        self.rawGraphButton.imagePosition=NSImageLeft;
         self.rawGraphButton.toolTip=@"Inspect stored readings directly, including Wh drops, with no CSV conversion";
-        place(root,self.graphButton,-144,y-6,136,35);
-        place(root,self.rawGraphButton,-22,y-6,118,35);
-        place(root,total,-290,y+2,138,20);
+        place(root,self.rawGraphButton,-166,y-5,128,35);
+        place(root,self.graphButton,-22,y-5,136,35);
         y+=5;
     }else place(root,total,-26,y+2,152,20);
-    NSView *box=[NSView new];
-    place(root,box,12,y+32,-12,self.primary?-70:-10);
+    NSView *box=self.graphButton?[KMHomePanel new]:[NSView new];
+    CGFloat inset=self.graphButton?22:12;
+    place(root,box,inset,y+32,-inset,self.primary?-70:-10);
     Class host=self.graphButton?KMHeaderScroll.class:NSScrollView.class;
     NSScrollView *scroll=[[host alloc] initWithFrame:NSMakeRect(0,0,650,180)];
     scroll.automaticallyAdjustsContentInsets=NO;
@@ -1041,7 +1065,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     if(self.graphButton)self.table.menu=[self recordingMenu:YES];
     self.table.style=NSTableViewStyleInset;
     self.table.backgroundColor=NSColor.clearColor;
-    self.table.rowHeight=42;
+    self.table.rowHeight=self.graphButton?38:42;
     self.table.gridStyleMask=NSTableViewGridNone;
     self.table.allowsMultipleSelection=NO;self.table.allowsEmptySelection=NO;
     self.table.columnAutoresizingStyle=NSTableViewUniformColumnAutoresizingStyle;
@@ -1187,7 +1211,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     self.window.toolbarStyle=NSWindowToolbarStyleUnifiedCompact;
     NSString *page=self.catalogView?@"Graph":self.devices?@"USB Meters":self.storage?@"Meter Storage":@"Recordings";
     if(!self.catalogView){
-        self.window.title=page;self.window.subtitle=@"";
+        self.window.title=self.devices && !self.rows.count?@"KM003C Recordings":page;self.window.subtitle=@"";
     }
     if([self.window.toolbar.identifier isEqual:page] &&
        [[self.window.toolbar.items valueForKey:@"itemIdentifier"] isEqual:[self toolbarDefaultItemIdentifiers:self.window.toolbar]])return;
@@ -1231,13 +1255,54 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
     [self watchUSB];
     [self scan];
 }
+- (void)addStartScreen:(NSView *)root top:(CGFloat)banner {
+    BOOL ready=self.rows.count==1;
+    NSView *stack=[NSView new];
+    [root addSubview:stack];
+    stack.translatesAutoresizingMaskIntoConstraints=NO;
+    NSLayoutConstraint *width=[stack.widthAnchor constraintEqualToAnchor:root.widthAnchor constant:-60];
+    NSLayoutConstraint *height=[stack.heightAnchor constraintEqualToAnchor:root.heightAnchor constant:-74-banner];
+    width.priority=height.priority=750;
+    [NSLayoutConstraint activateConstraints:@[width,height,
+        [stack.widthAnchor constraintLessThanOrEqualToConstant:920],
+        [stack.heightAnchor constraintLessThanOrEqualToConstant:482],
+        [stack.heightAnchor constraintGreaterThanOrEqualToConstant:375],
+        [stack.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:root.centerYAnchor constant:banner/2]]];
+    KMHomePanel *hero=[KMHomePanel new];hero.teal=YES;
+    place(stack,hero,0,0,0,-130);
+    kmIdentity(hero,NO,ready,ready?self.rows.firstObject:@"USB-C power meter");
+    KMMeterArt *art=[KMMeterArt new];
+    place(hero,art,-34,22,242,-109);
+    place(hero,panel([kmSecondary() colorWithAlphaComponent:.35],0),34,-99,-34,1);
+    NSString *instruction=ready?@"View the recordings saved on this meter.":
+        @"Connect the meter’s HID/PC port to your Mac with a USB-C data cable.";
+    NSTextField *hint=paragraph(instruction,ink());
+    hint.font=[NSFont systemFontOfSize:16];
+    hint.maximumNumberOfLines=2;
+    hint.translatesAutoresizingMaskIntoConstraints=NO;
+    [hero addSubview:hint];
+    [NSLayoutConstraint activateConstraints:@[
+        [hint.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:38],
+        [hint.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-238],
+        [hint.centerYAnchor constraintEqualToAnchor:hero.bottomAnchor constant:-50]]];
+    self.primary=kmPrimaryButton(self.primaryTitle,self,@selector(onButton:));
+    self.primary.keyEquivalent=@"\r";
+    place(hero,self.primary,-32,-30,186,40);
+    KMHomePanel *open=[KMHomePanel new];
+    place(stack,open,0,-1,0,106);
+    place(open,glyph(@"folder",30,kmMint()),30,33,44,40);
+    place(open,text(@"Open a saved recording",18,NSFontWeightSemibold,ink()),91,25,-185,26);
+    place(open,text(@"View a CSV without connecting a meter.",14,NSFontWeightRegular,muted()),91,55,-176,23);
+    place(open,button(@"Open CSV…",self,@selector(openCSV:)),-30,33,134,40);
+}
 - (void)render {
     self.table.delegate=nil;self.table.dataSource=nil;
     self.table=nil;self.primary=nil;self.graphButton=nil;self.rawGraphButton=nil;
     if(self.devices) {
         self.rows=[self.meters valueForKey:@"label"];
         self.back=@"Quit";
-        self.primaryTitle=self.rows.count?@"List Recordings":@"Refresh";
+        self.primaryTitle=self.rows.count?@"List Recordings":@"Check Connection";
         self.data=@{@"status":self.status?:@"",@"devices":self.rows};
     } else {
         self.rows=[self.records valueForKey:@"name"];
@@ -1248,7 +1313,6 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
             @"meter":self.device[@"label"]?:@"KM003C"};
     }
     BOOL list=self.devices?self.rows.count>1:self.rows.count>0;
-    BOOL connected=!self.devices||self.rows.count>0;
     NSString *status=self.data[@"status"];
     BOOL success=[status hasPrefix:@"Saved "];
     CGFloat banner=status.length?(success?54:98):0;
@@ -1268,23 +1332,29 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         root=[[NSView alloc] initWithFrame:self.window.contentView.bounds];
         self.window.contentView=root;
     }
-    NSView *hero=[NSView new];
-    place(root,hero,0,0,0,78);
-    NSColor *light=connected?NSColor.systemGreenColor:muted();
-    place(hero,glyph(@"circle.fill",9,light),25,19,12,12);
-    place(hero,text(connected?@"KM003C connected":@"Disconnected",16,NSFontWeightSemibold,ink()),43,13,202,24);
-    NSString *detail=@"USB-C power meter";
-    if(self.devices && self.rows.count==1) detail=[self.data[@"devices"] firstObject];
-    if(self.devices && self.rows.count>1) detail=@"Multiple meters detected";
-    if(!self.devices)detail=self.data[@"meter"];
-    NSTextField *identity=text(detail,13,NSFontWeightRegular,muted());
-    identity.toolTip=detail;
-    place(hero,identity,43,39,self.storage?194:-24,21);
-    if(self.storage)kmStorageTotals(hero,self.storageTotals);
+    BOOL start=self.devices && !list;
+    BOOL recordings=!self.devices && !self.storage;
+    self.window.backgroundColor=(start||recordings)?kmPageColor():paper();
+    CGFloat noticeY=start?14:recordings?144:78;
+    if(start){
+        [self addStartScreen:root top:banner];
+    }else if(recordings){
+        kmSummaryCard(root,self.data[@"meter"],self.storageTotals,self.records.count);
+    }else{
+        NSView *hero=[NSView new];
+        place(root,hero,0,0,0,78);
+        place(hero,glyph(@"circle.fill",9,NSColor.systemGreenColor),25,19,12,12);
+        place(hero,text(@"KM003C connected",16,NSFontWeightSemibold,ink()),43,13,202,24);
+        NSString *detail=self.devices?@"Multiple meters detected":self.data[@"meter"];
+        NSTextField *identity=text(detail,13,NSFontWeightRegular,muted());
+        identity.toolTip=detail;
+        place(hero,identity,43,39,self.storage?194:-24,21);
+        if(self.storage)kmStorageTotals(hero,self.storageTotals);
+    }
     if(status.length) {
         NSColor *color=success?NSColor.systemGreenColor:NSColor.systemOrangeColor;
         NSView *notice=panel([color colorWithAlphaComponent:.10],13);
-        place(root,notice,24,78,-24,banner-10);
+        place(root,notice,24,noticeY,-24,banner-10);
         place(notice,glyph(success?@"checkmark.circle.fill":@"exclamationmark.triangle.fill",16,color),12,12,22,22);
         NSTextField *message=paragraph(status,ink());
         message.toolTip=status;
@@ -1292,18 +1362,15 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         place(notice,message,43,9,canView?-169:-12,-5);
         if(canView)place(notice,button(@"View Saved CSV",self,@selector(openLastCSV:)),-10,6,149,35);
     }
-    [self addButtons:root];
-    if(list) [self addList:root top:88+banner];
-    else {
+    if(!start)[self addButtons:root];
+    CGFloat top=noticeY+10+banner;
+    if(list)[self addList:root top:top];
+    else if(!start){
         NSView *box=panel(card(),16);
-        place(root,box,24,88+banner,-24,-74);
-        NSString *headline=!connected?@"Connect your meter":(self.devices?@"Ready to read":@"No saved recordings");
-        NSString *body=!connected?@"Connect the HID/PC port to your Mac with a USB data cable. The meter will appear automatically.":
-            (self.devices?@"Choose List Recordings to see the sessions saved on this meter. Your data stays on your Mac.":
-             @"Finish a recording on the meter, then go back to the device list and open it again.");
-        place(box,glyph(!connected?@"cable.connector":@"waveform",26,accent()),22,23,34,34);
-        place(box,text(headline,17,NSFontWeightSemibold,ink()),74,22,-22,24);
-        place(box,paragraph(body,muted()),74,53,-32,50);
+        place(root,box,24,top,-24,-74);
+        place(box,glyph(@"waveform",26,kmMint()),22,23,34,34);
+        place(box,text(@"No saved recordings",17,NSFontWeightSemibold,ink()),74,22,-22,24);
+        place(box,paragraph(@"Finish a recording on the meter, then refresh the list.",muted()),74,53,-32,50);
     }
     if(!list)[self.window makeFirstResponder:self.primary];
 }

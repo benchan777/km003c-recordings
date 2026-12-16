@@ -1,6 +1,8 @@
 // Newest first. Each row contains the shipped version, build, title and summary.
 static NSArray<NSArray *> *kmMacReleases(void) {
     return @[
+        @[@"2.1.0", @41, @"A new home for your recordings",
+          @"Check the connection or open a CSV from the start screen. The connected meter card shows the serial number, recording count and sample size. Recordings appear in descending number order with quick access to Raw Graph and View Graph."],
         @[@"2.0.3", @40, @"Separate window sizes",
           @"Resize the recordings list and graph independently. The graph opens larger by default. Back restores the list’s previous size and position. Smaller toolbar icons leave more space inside the glass controls."],
         @[@"2.0.2", @39, @"Counter dropout recovery",
