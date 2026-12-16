@@ -613,3 +613,12 @@ Size optimization, link-time optimization and a smaller icon catalog reduce the 
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.1.2.zip`
 - SHA-256 `cc717a8b5f9050fcec59079e892792a04e0672ab2b862859b39347db58cfc0b6`
+
+## Mac 2.1.3 · Compact recordings and charcoal graphs
+
+Single meters open directly to the recordings list. The window trims unused space, avoids automatic button focus and uses charcoal graph backgrounds.
+
+- Build 44 · `mac-v2.1.3`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.1.3.zip`
+- SHA-256 `86db43757491a49434a42b947a9f8fa74c096af3f6e533ecdad2e539631fd73a`
