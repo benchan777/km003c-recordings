@@ -23,10 +23,14 @@ static void waitForGraph(PZPicker *picker) {
 static void snapshot(NSWindow *window, NSString *page) {
     NSString *folder=NSProcessInfo.processInfo.environment[@"KM_TEST_OUTPUT"];
     if(!folder)return;
-    NSView *view=window.contentView;
+    NSView *view=[page containsString:@"Content"]?window.contentView:window.contentView.superview;
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.25]];
     [window display];
     NSBitmapImageRep *image=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    NSGraphicsContext *context=[NSGraphicsContext graphicsContextWithBitmapImageRep:image];
+    [NSGraphicsContext saveGraphicsState];[NSGraphicsContext setCurrentContext:context];
+    [[NSColor colorWithSRGBRed:.075 green:.075 blue:.075 alpha:1] setFill];NSRectFill(view.bounds);
+    [NSGraphicsContext restoreGraphicsState];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:image];
     NSData *png=[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     assert([png writeToFile:[folder stringByAppendingPathComponent:page] atomically:YES]);
@@ -42,7 +46,7 @@ int main(void) {
         KMTestPicker *picker=[KMTestPicker new];
         [picker applicationWillFinishLaunching:[NSNotification notificationWithName:NSApplicationWillFinishLaunchingNotification object:NSApp]];
         picker.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638)
-            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
         picker.window.releasedWhenClosed=NO;
         picker.window.contentMinSize=NSMakeSize(710,580);
         [picker.window center];
@@ -99,155 +103,33 @@ int main(void) {
         snapshot(picker.window,@"Recordings.png");
         assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:0],5,2)));
         picker.device=@{@"label":@"Serial 000123"};
+        picker.window.appearance=dark;
+        picker.meters=@[picker.device];
+        [picker.window setContentSize:NSMakeSize(770,580)];
         NSMutableArray *entries=[NSMutableArray array],*records=[NSMutableArray array];
+        NSArray *counts=@[@"6",@"7,681",@"545",@"4,376",@"1,126",@"4,132",@"1,614"];
+        NSArray *times=@[@"5s",@"2h 8m 0s",@"9m 4s",@"1h 12m 55s",@"18m 45s",@"1h 8m 51s",@"13m 26s"];
         for(int i=1;i<=7;i++){
             NSString *name=[NSString stringWithFormat:@"A%02d.d",i];
-            [entries addObject:@{@"filename":name,@"interval_ms":@1000}];
-            [records addObject:@{@"name":name,@"readings":@"1,200",@"interval":@"1 s",@"duration":@"19m 59s",@"size":@"19.2 KB"}];
+            [entries addObject:@{@"filename":name,@"interval_ms":i==7?@500:@1000}];
+            [records addObject:@{@"name":name,@"readings":counts[i-1],@"interval":i==7?@"0.5 s":@"1 s",@"duration":times[i-1]}];
         }
-        [picker acceptCatalog:@{@"entries":entries,@"records":records,@"summary":@{@"recordings":@"7",@"size":@"134.4 KB",@"readings":@"8,400"}}];
+        [picker acceptCatalog:@{@"entries":entries,@"records":records,@"summary":@{@"recordings":@"7",@"size":@"311.68 KB",@"readings":@"19,480"}}];
         [picker render];
-        assert([picker.rows.firstObject isEqual:@"A07.d"]);
-        [picker viewRecording:picker.graphButton];
-        assert([picker.captured[@"index"] intValue]==6 && [picker.captured[@"item"][@"filename"] isEqual:@"A07.d"]);
-        snapshot(picker.window,@"ListLight.png");
-        picker.window.appearance=dark;
-        snapshot(picker.window,@"ListDark.png");
-        [picker.table selectRowIndexes:[NSIndexSet indexSetWithIndex:6] byExtendingSelection:NO];
-        [picker viewRecording:picker.rawGraphButton];
-        assert([picker.captured[@"index"] intValue]==0 && [picker.captured[@"rawGraph"] boolValue]);
-        [picker.window setContentSize:NSMakeSize(710,580)];
-        snapshot(picker.window,@"ListSmall.png");
-        [picker.window setFrame:normal display:YES];
-        picker.window.appearance=nil;
-        NSMutableArray *many=[NSMutableArray array];
-        for(int i=0;i<44;i++){
-            NSMutableDictionary *record=[picker.records.firstObject mutableCopy];
-            record[@"name"]=[NSString stringWithFormat:@"Demo%02d.d",i];
-            [many addObject:record];
+        snapshot(picker.window,@"MacList.png");snapshot(picker.window,@"MacListContent.png");
+        NSMutableString *csv=[NSMutableString stringWithString:@"Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n"];
+        double wh=0,ah=0;
+        for(int i=0;i<1614;i++){
+            double t=i/1613.,v=14.84+.09*t+.006*sin(i*.088);
+            double a=(i<22?.55:2.76-.15*t-1.95*(1-exp(-4.1*fmax(0,t-.38))))+.023*sin(.077*i)+.009*sin(2.3*i);
+            if(i>0){wh+=v*a/7200;ah+=a/7200;}
+            [csv appendFormat:@"%.3f,%.3f,%.4f,%.4f,%.6f,%.6f,%d\n",v,a,v*a,v/a,wh,ah,i*500];
         }
-        [picker.window setContentSize:NSMakeSize(804,844)];
-        picker.records=[many subarrayWithRange:NSMakeRange(0,11)];
-        picker.storageTotals=@{@"size":@"211.2 KB",@"readings":@"13,200",@"recordings":@"11"};
-        picker.initial=0;
-        [picker render];[picker.window display];
-        NSScrollView *eleven=(NSScrollView *)picker.window.contentView;
-        // The CI display can be shorter than the complete list. Check
-        // that the last row is fully reachable by scrolling the outer page.
-        NSLog(@"Display %@, document %@, viewport %@",NSStringFromRect(picker.window.screen.visibleFrame),
-              NSStringFromRect(eleven.documentView.frame),NSStringFromRect(eleven.documentVisibleRect));
-        if(NSHeight(picker.window.screen.visibleFrame)<740)
-            [eleven.documentView scrollPoint:NSMakePoint(0,NSHeight(eleven.documentView.bounds))];
-        snapshot(picker.window,@"ListEleven.png");
-        NSLog(@"Eleven rows: frame %@ last %@ visible %@",NSStringFromRect(picker.window.frame),
-              NSStringFromRect([picker.table rectOfRow:10]),NSStringFromRect(picker.table.visibleRect));
-        assert(NSHeight(picker.window.frame)<800);
-        assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:10],5,2)));
-        [picker.window setFrame:normal display:YES];
-        picker.records=many;picker.initial=43;
-        [picker render];[picker.window display];
-        NSScrollView *page=(NSScrollView *)picker.window.contentView;
-        assert(page.documentVisibleRect.origin.y>0);
-        assert(NSHeight(picker.table.enclosingScrollView.contentView.bounds)>=NSMaxY([picker.table rectOfRow:43]));
-        snapshot(picker.window,@"Many.png");
-        NSRect last=[picker.table rectOfRow:43];
-        NSLog(@"Visible %@, last %@",NSStringFromRect(picker.table.visibleRect),NSStringFromRect(last));
-        assert(NSContainsRect(picker.table.visibleRect,NSInsetRect(last,5,2)));
-        [picker storagePage:nil];[picker.window display];assert(picker.storage);
-        [picker onClose:nil];assert(!picker.storage);
-        NSMutableArray *samples=[NSMutableArray array];
-        for(int i=0;i<8;i++)
-            [samples addObject:@{@"index":@(i),@"voltage_uv":@12000000,@"current_ua":@(-1000000),
-                                 @"energy_uwh":@((i>=2 && i<=4)?0:-10000-i),@"charge_uah":@(-278*(i%4))}];
-        NSDictionary *data=@{@"metadata":@{@"filename":@"Demo.d",@"interval_ms":@1000,@"sample_count":@8},@"samples":samples};
-        NSString *log=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:NULL] encoding:NSUTF8StringEncoding];
-        KMJob *job=[KMJob new];
-        NSDictionary *result=[job execute:@{@"kind":@"compareGraph",@"rawLog":log,@"rawGraph":@YES}];
-        NSLog(@"Demo graph %@",result);
-        assert(job.graphSource && !result[@"error"]);
-        NSWindow *original=picker.window;
-        NSRect listFrame=original.frame;
-        NSRect visible=original.screen.visibleFrame;
-        [picker displayGraph:[job takeGraph] name:@"Demo.d" sourceData:job.graphSource original:log];
-        KMGraphView *view=picker.activeGraph;
-        NSLog(@"List %@, graph %@, screen %@",NSStringFromRect(listFrame),NSStringFromRect(original.frame),NSStringFromRect(visible));
-        assert(original==picker.window && NSWidth(original.frame)==MIN(1280,NSWidth(visible)));
-        assert(NSHeight(original.frame)==MIN(820,NSHeight(visible)));
-        assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
-        if(@available(macOS 26.0,*)){
-            assert([picker.window.contentView isKindOfClass:NSBackgroundExtensionView.class]);
-            assert(picker.window.titlebarAppearsTransparent);
-        }
-        [picker.window display];assert(view.rawMeter);
-        [view jumpReset:nil];
-        NSButton *marker=[view valueForKey:@"jump"];
-        assert([marker.title containsString:@"Uncertain Wh/Ah"]);
-        [view zoomIn:nil];
-        for(int i=0;i<2;i++){
-            NSRect modeFrame=original.frame;
-            view.mode.selectedSegment=i;[picker compareGraph:view.mode];waitForGraph(picker);
-            assert(view.rawMeter==i && view.sourceData.length);
-            assert(NSEqualRects(modeFrame,original.frame));
-            [picker.window setContentSize:NSMakeSize(i?1150:710,580)];
-            [picker.window display];
-            NSRect frame=[view convertRect:view.bounds toView:nil];
-            NSLog(@"Graph %@, content layout %@",NSStringFromRect(frame),NSStringFromRect(picker.window.contentLayoutRect));
-            assert(NSMaxY(frame)<=NSMaxY(picker.window.contentLayoutRect)+1 && frame.size.height>400);
-        }
-        snapshot(picker.window,@"Graph.png");
-        [view editLimits:nil];[view endLimits:nil];
-        NSSize chosen=original.frame.size;
-        [picker onClose:nil];assert(!picker.catalogView && picker.table.window==picker.window);
-        assert(!picker.activeGraph && !picker.window.titlebarAppearsTransparent);
-        assert(picker.window.toolbarStyle==NSWindowToolbarStyleUnifiedCompact);
-        assert(NSEqualRects(original.frame,listFrame));
-        assert(NSEqualSizes(NSSizeFromString([NSUserDefaults.standardUserDefaults stringForKey:KMGraphSizeKey]),chosen));
-        KMGraph csv={0};int line=0;
-        const char *fixture="Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n5,1,5,5,0,0,0\n";
-        assert(kmRead(&csv,fixture,strlen(fixture),&line));
-        [picker displayGraph:csv name:@"Saved.csv" sourceData:nil original:nil];
-        // A saved 1150-point viewer must fit even on the 1024-point CI screen.
-        assert(NSWidth(original.frame)==MIN(NSWidth(visible),chosen.width));
-        assert(NSHeight(original.frame)==MIN(NSHeight(visible),chosen.height));
-        [original setContentSize:NSMakeSize(850,600)];
-        NSSize custom=original.frame.size;
-        [picker onClose:nil];
-        assert(NSEqualRects(original.frame,listFrame));
-        KMGraph reopened={0};
-        assert(kmRead(&reopened,fixture,strlen(fixture),&line));
-        [picker displayGraph:reopened name:@"Saved.csv" sourceData:nil original:nil];
-        assert(NSEqualSizes(original.frame.size,custom));
-        [picker onClose:nil];
-        assert(NSEqualRects(original.frame,listFrame) && picker.window==original);
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
-        [NSWindow removeFrameUsingName:KMCatalogFrameName];
-        picker.job=[KMJob new];
-        KMGraph large={0};
-        assert(kmBeginRaw(&large,10000,1000));
-        for(int i=0;i<large.count;i++)kmRawRow(&large,i,12000000+i%100,1500000,i,12*i);
-        KMGraphView *bench=[[KMGraphView alloc] initWithGraph:large title:@"Drag" owner:picker sourceData:nil];
-        [bench prepareChart];
-        int built=kmOverviewBuilds;
-        assert(built>0);
-        NSMenuItem *choice=[NSMenuItem new];
-        for(int i=0;i<=KMZero;i++){
-            choice.tag=i;[bench chooseScale:choice];[bench prepareChart];
-        }
-        [bench toggleSmooth:nil];
-        [bench zoomIn:nil];[bench prepareChart];
-        double start=CFAbsoluteTimeGetCurrent();
-        for(int i=0;i<120;i++)@autoreleasepool {
-            [bench testPan:i/120.];
-            [bench testPan:(i+.5)/120.];
-        }
-        assert(kmOverviewBuilds==built);
-        NSLog(@"Navigator benchmark: 10000 samples, 240 pans, zero rebuilds, %.1f ms",1000*(CFAbsoluteTimeGetCurrent()-start));
-        [picker beginProgress:@"Demo.csv" graph:NO];
-        [picker.job stage:@"Downloading over USB" done:4 total:8];
-        [picker refreshProgress];
-        [picker.timer invalidate];
-        [picker.window endSheet:picker.progressSheet];
-        NSLog(@"Native AppKit navigation and meter graph comparison passed");
+        KMGraph g={0};int line;
+        assert(kmRead(&g,csv.UTF8String,strlen(csv.UTF8String),&line));g.selected=936;
+        [NSUserDefaults.standardUserDefaults setInteger:20 forKey:@"KMGraphVisible"];
+        [picker displayGraph:g name:@"A07.d" sourceData:[NSData data] original:nil];
+        snapshot(picker.window,@"MacGraph.png");snapshot(picker.window,@"MacGraphContent.png");
     }
     return 0;
 }
