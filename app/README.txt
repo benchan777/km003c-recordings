@@ -1,9 +1,9 @@
-KM003C Offline Recordings for Mac 2.0.3
+KM003C Offline Recordings for Mac 2.1.0
 
 1. Unzip the download and open KM003C Offline Recordings.app in Finder.
 2. Use a USB data cable from the Mac to the meter's separate HID/PC port.
    Finish the active session on the meter and quit PowerScope or other meter apps.
-3. Recordings open automatically when one meter is detected. With multiple
+3. Recordings are listed by descending recording number. They open automatically when one meter is detected. With multiple
    meters, select a meter and click List Recordings.
 4. Select a recording, open Export in the toolbar, choose CSV or raw JSON and pick where to
    save it. Use the Back arrow to switch back to the meter picker.

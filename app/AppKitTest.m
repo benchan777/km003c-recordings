@@ -4,6 +4,13 @@
 #undef main
 #include <assert.h>
 
+@interface KMTestPicker:PZPicker
+@property(nonatomic,strong) NSDictionary *captured;
+@end
+@implementation KMTestPicker
+- (void)run:(NSDictionary *)request destination:(NSURL *)file {self.captured=request;}
+@end
+
 static void waitForGraph(PZPicker *picker) {
     NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:8];
     while(picker.job && deadline.timeIntervalSinceNow>0)
@@ -30,7 +37,7 @@ int main(void) {
         NSRect small=NSMakeRect(-1200,45,1050,720);
         assert(NSEqualRects(kmFitFrame(NSMakeRect(-1600,-10,1280,820),small,NSMakeSize(710,580)),small));
         [NSUserDefaults.standardUserDefaults removeObjectForKey:KMGraphSizeKey];
-        PZPicker *picker=[PZPicker new];
+        KMTestPicker *picker=[KMTestPicker new];
         [picker applicationWillFinishLaunching:[NSNotification notificationWithName:NSApplicationWillFinishLaunchingNotification object:NSApp]];
         picker.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,892,638)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
@@ -40,6 +47,22 @@ int main(void) {
         picker.devices=YES;picker.meters=@[];
         [picker render];
         [picker.window makeKeyAndOrderFront:nil];
+        assert([picker.primary.title isEqual:@"Check Connection"]);
+        [picker onButton:picker.primary];
+        assert([picker.captured[@"kind"] isEqual:@"devices"]);
+        NSAppearance *dark=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        NSAppearance *light=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        picker.window.appearance=dark;
+        snapshot(picker.window,@"HomeDark.png");
+        picker.window.appearance=light;
+        snapshot(picker.window,@"HomeLight.png");
+        NSRect normal=picker.window.frame;
+        [picker.window setContentSize:NSMakeSize(710,580)];
+        picker.status=@"USB read failed. Check the data cable and try again.";
+        [picker render];
+        snapshot(picker.window,@"HomeSmall.png");
+        picker.status=nil;
+        [picker.window setFrame:normal display:YES];
         picker.devices=NO;
         picker.device=@{@"label":@"Demo"};
         picker.records=@[@{@"name":@"Demo.d",@"interval":@"1 s",@"duration":@"7s",@"readings":@"8",@"size":@"128 bytes"}];
@@ -55,6 +78,28 @@ int main(void) {
         }
         snapshot(picker.window,@"Recordings.png");
         assert(NSContainsRect(picker.table.visibleRect,NSInsetRect([picker.table rectOfRow:0],5,2)));
+        picker.device=@{@"label":@"Serial 000123"};
+        NSMutableArray *entries=[NSMutableArray array],*records=[NSMutableArray array];
+        for(int i=1;i<=7;i++){
+            NSString *name=[NSString stringWithFormat:@"A%02d.d",i];
+            [entries addObject:@{@"filename":name,@"interval_ms":@1000}];
+            [records addObject:@{@"name":name,@"readings":@"1,200",@"interval":@"1 s",@"duration":@"19m 59s",@"size":@"19.2 KB"}];
+        }
+        [picker acceptCatalog:@{@"entries":entries,@"records":records,@"summary":@{@"recordings":@"7",@"size":@"134.4 KB",@"readings":@"8,400"}}];
+        [picker render];
+        assert([picker.rows.firstObject isEqual:@"A07.d"]);
+        [picker viewRecording:picker.graphButton];
+        assert([picker.captured[@"index"] intValue]==6 && [picker.captured[@"item"][@"filename"] isEqual:@"A07.d"]);
+        snapshot(picker.window,@"ListLight.png");
+        picker.window.appearance=dark;
+        snapshot(picker.window,@"ListDark.png");
+        [picker.table selectRowIndexes:[NSIndexSet indexSetWithIndex:6] byExtendingSelection:NO];
+        [picker viewRecording:picker.rawGraphButton];
+        assert([picker.captured[@"index"] intValue]==0 && [picker.captured[@"rawGraph"] boolValue]);
+        [picker.window setContentSize:NSMakeSize(710,580)];
+        snapshot(picker.window,@"ListSmall.png");
+        [picker.window setFrame:normal display:YES];
+        picker.window.appearance=nil;
         NSMutableArray *many=[NSMutableArray array];
         for(int i=0;i<44;i++){
             NSMutableDictionary *record=[picker.records.firstObject mutableCopy];
