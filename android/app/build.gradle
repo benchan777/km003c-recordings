@@ -14,10 +14,17 @@ android {
         minSdk = 30
         targetSdk = 37
         ndk { abiFilters.add('arm64-v8a') }
-        versionCode = 24
-        versionName = '2.2.1'
+        versionCode = 25
+        versionName = '2.2.2'
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    // Standalone APK. Android extracts compressed native libraries at install time.
+    packaging {
+        dex { useLegacyPackaging = true }
+        jniLibs { useLegacyPackaging = true }
+    }
+    // The app ships English UI text. Keep the default fallback for every locale.
+    androidResources { localeFilters.add('en') }
     buildFeatures { compose = true; buildConfig = true }
     buildTypes { release { minifyEnabled = true; shrinkResources = true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro' } }
 }

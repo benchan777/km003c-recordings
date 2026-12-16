@@ -1,4 +1,4 @@
-# KM003C Recordings for Android 2.2.1
+# KM003C Recordings for Android 2.2.2
 
 An independent offline companion to KM003C Offline Recordings for Mac.
 Requires an ARM64 Android device with USB host support running Android 11 or later.
@@ -87,6 +87,13 @@ From the android directory, run
     cargo test --locked --manifest-path native/Cargo.toml --lib
     ./build-native.sh
     ./gradlew testDebugUnitTest assembleRelease
+
+For the standalone APK, Gradle compresses DEX and ARM64 libraries and filters
+resources to English and the default fallback. Android extracts native libraries
+on installation. The Rust release profile uses size optimization, full link-time
+optimization and a single code generation unit. Keep 16 KB ELF alignment when
+changing the native build. Compare signed APKs for download size and measure
+installed storage separately on the device.
 
 The unsigned APK is in app/build/outputs/apk/release. Sign it with your own
 key using apksigner. The distributed APK uses a separate signing key, which

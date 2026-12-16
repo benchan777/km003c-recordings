@@ -595,3 +595,12 @@ The start screen and recordings list use Android-inspired blues in light and dar
 - Apple Silicon only · macOS 12 or newer
 - `KM003C-Offline-Recordings-Mac-v2.1.1.zip`
 - SHA-256 `b46467cba0651ad138365e598f50811a0cae5be658f358601c9aa007a799c8c3`
+
+## Android 2.2.2 · Smaller APK
+
+Compressed bytecode and native libraries, English resource filtering and a size-optimized USB library reduce the signed APK from 3,890,936 to 1,822,456 bytes. Android extracts native libraries at install time.
+
+- Build 25 · `android-v2.2.2`
+- ARM64 · Android 11 or newer
+- `KM003C-Android-2.2.2.apk`
+- SHA-256 `afdd0ff4d16b289f68af97a0d419a46f49827e1d945633d96f3973c2cdc214a8`

@@ -11,6 +11,12 @@ internal data class Release(
 internal val androidReleases =
     listOf(
         Release(
+            "2.2.2",
+            25,
+            "Smaller download",
+            "The APK compresses app code and libraries, includes English resources and uses a smaller USB library. Graphs and export formats are unchanged.",
+        ),
+        Release(
             "2.2.1",
             24,
             "Recordings at a glance",

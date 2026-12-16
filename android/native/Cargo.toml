@@ -12,3 +12,6 @@ hex = "0.4"
 tokio = {version="1", features=["rt","time"]}
 [profile.release]
 strip = "symbols"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
