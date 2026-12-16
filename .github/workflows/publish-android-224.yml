@@ -1,0 +1,31 @@
+name: Publish Android 2.2.4
+on:
+  push:
+    branches: [publish-android-v2.2.4]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tagged version and signed APK before release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/android-v2.2.4" --jq .sha)" = "5f2346df809ec35fe42c2a25c1e0cd218034b01f"
+          file=KM003C-Android-2.2.4.apk
+          gh api "repos/$GH_REPO/git/blobs/4480ac7f671c377e46c74d66c475289a9b00cfa4" -H 'Accept: application/vnd.github.raw+json' > "$file"
+          echo "d5850fb6d73def02c80e9f75ac5dfeca8a2311eb03d2ce344e4790eea4c293f6  $file" | sha256sum -c
+          cat >notes.md <<'NOTES'
+          ## KM003C Recordings for Android 2.2.4 · Build 27
+
+          Graph axis labels are slightly larger in portrait and landscape. Time labels, measurement values and units increase from 10 to 11 dp on narrow graphs and from 11 to 12 dp on wider graphs.
+
+          Install **KM003C-Android-2.2.4.apk** over v2.2.3. Requires Android 11 or newer, ARM64 and USB host support.
+
+          SHA-256 `d5850fb6d73def02c80e9f75ac5dfeca8a2311eb03d2ce344e4790eea4c293f6`
+          NOTES
+          gh release create android-v2.2.4 "$file" --verify-tag --title 'Android v2.2.4 · Larger graph labels' --notes-file notes.md
