@@ -1098,7 +1098,7 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         CGFloat bottom=NSMaxY([self.table rectOfRow:self.rows.count-1]);
         // AppKit installs the column header on the next layout pass. Reserve
         // it explicitly so the last row is never clipped on initial display.
-        CGFloat header=MAX(26,ceil(NSHeight(self.table.headerView.frame)));
+        CGFloat header=MAX(32,ceil(NSHeight(self.table.headerView.frame)));
         // The outer page already handles the toolbar inset. Keep the list
         // snug around its last row, with a small margin below the card.
         // The full-size content view can still have its previous frame
@@ -1121,7 +1121,14 @@ static NSRect kmFitFrame(NSRect frame,NSRect visible,NSSize minimum) {
         if(item>0){
             NSRect row=[self.table rectOfRow:item];
             CGFloat top=y+40+header+NSMidY(row)-NSHeight(page.contentView.bounds)/2;
-            [root scrollPoint:NSMakePoint(0,MAX(-page.contentInsets.top,top))];
+            // AppKit applies the toolbar inset after the first layout.
+            // Recenter once the outer scroll range includes that inset.
+            void (^reveal)(void)=^{
+                if(page.window && self.table.selectedRow==item)
+                    [root scrollPoint:NSMakePoint(0,MAX(-page.contentInsets.top,top))];
+            };
+            reveal();
+            dispatch_async(dispatch_get_main_queue(),reveal);
         }
     }else [self.table scrollRowToVisible:item];
     [self.window makeFirstResponder:self.table];
