@@ -1,0 +1,44 @@
+name: Publish Mac 2.2.0
+on:
+  push:
+    branches: [publish-mac-v2.2.0]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: KM003C-Mac
+          run-id: 49803500319
+          github-token: ${{ github.token }}
+          path: package
+      - name: Verify the tagged build and publish the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/mac-v2.2.0" --jq .sha)" = "a875be84edbc85ef69753773c244bd94346c4a5c"
+          file=KM003C-Offline-Recordings-Mac-v2.2.0.zip
+          mv package/build.*/"$file" .
+          echo "ce7c101eed85f5d581f5f0b998d00ee4ef56728f3993787fb928e83dba5207be  $file" | sha256sum -c
+          cat >notes.md <<'NOTES'
+          ## Mac 2.2.0 · Build 45
+
+          - Open the Y-axis menu to choose Auto, Precision, Full Range or Zero-based. Edit Limits still accepts exact bounds. Restore Limits brings them back after switching scales.
+          - Auto keeps steady loads readable. Precision keeps the previous tight focus for small changes. The navigator uses a wider minimum span and preserves full-session peaks.
+          - Smooth Lines is off by default. It averages up to five readings for voltage, current, power and resistance. Wh, Ah, the navigator, sample readouts and exports keep their original values.
+          - Traces break at timestamp gaps longer than 1.5 times the typical sample interval. The chart uses fewer gridlines and shorter tick labels.
+          - Cached navigator paths are reused while panning and inspecting.
+
+          Tested with recorded and synthetic data. Physical USB testing is pending.
+
+          Download **KM003C-Offline-Recordings-Mac-v2.2.0.zip**, unzip it and move the app to Applications. Requires macOS 12 or newer on Apple Silicon. The app is ad hoc signed and has no Apple notarization.
+
+          SHA-256 `ce7c101eed85f5d581f5f0b998d00ee4ef56728f3993787fb928e83dba5207be`
+          NOTES
+          gh release create mac-v2.2.0 "$file" --verify-tag --title 'Mac v2.2.0 · Adaptive graph scales' --notes-file notes.md
