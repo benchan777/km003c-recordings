@@ -586,3 +586,12 @@ Recordings appear in descending numerical order. Each card shows its sampling in
 - ARM64 · Android 11 or newer
 - `KM003C-Android-2.2.1.apk`
 - SHA-256 `5a3bec8e70c8007a20b37baa17cbf885892283ecbfe2c1d291f226cac64c0c43`
+
+## Mac 2.1.1 · Blue accents and connection button fix
+
+The start screen and recordings list use Android-inspired blues in light and dark mode. Check Connection handles Return without a rectangular default button highlight.
+
+- Build 42 · `mac-v2.1.1`
+- Apple Silicon only · macOS 12 or newer
+- `KM003C-Offline-Recordings-Mac-v2.1.1.zip`
+- SHA-256 `b46467cba0651ad138365e598f50811a0cae5be658f358601c9aa007a799c8c3`
